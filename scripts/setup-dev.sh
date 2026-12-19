@@ -80,7 +80,9 @@ if [ "$MODE" = --install ] && [ "$IDROID_ON_WINDOWS" = 0 ]; then
   if command -v apt-get >/dev/null 2>&1; then
     SUDO=""; [ "$(id -u)" = 0 ] || SUDO="sudo"
     $SUDO apt-get update -q
-    $SUDO apt-get install -y -q git python3 cmake ninja-build openjdk-21-jdk-headless zip unzip golang-go libc6-dev zlib1g-dev patch adb
+    # No golang-go here: Ubuntu 24.04 ships Go 1.22, the fwprep toolchain needs >= 1.26
+    # (the CI job gets it from actions/setup-go; on a fresh machine see https://go.dev/dl/).
+    $SUDO apt-get install -y -q git python3 cmake ninja-build openjdk-21-jdk-headless zip unzip libc6-dev zlib1g-dev patch adb
     echo "setup-dev: apt packages installed; re-run scripts/setup-dev.sh --check and install Android SDK platform 37 + NDK 29 with sdkmanager if still missing"
   elif command -v brew >/dev/null 2>&1; then
     brew install git python cmake ninja openjdk go zip unzip

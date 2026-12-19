@@ -47,6 +47,10 @@ if [ "${IDROID_ON_WINDOWS:-0}" = 1 ]; then
   case "$D8" in *.bat) D8="$(idroid_bat "$D8" --lib "$JAR" --min-api 26 --output build/apk/dex @build/apk/dex-args.txt)" ;; esac
   case "$APKSIGNER" in *.bat) APKSIGNER="$(idroid_bat "$APKSIGNER" sign --ks build/debug.keystore --ks-pass pass:android --key-pass pass:android --out build/apk/idroid.apk build/apk/aligned.apk)" ;; esac
 fi
+# The JVM takes a ':' classpath on POSIX and only ';' on Windows, where the jar paths are
+# C:/... (with a colon of their own). The classpaths below are joined with JAVAC_CP_SEP.
+JAVAC_CP_SEP=':'
+[ "${IDROID_ON_WINDOWS:-0}" = 1 ] && JAVAC_CP_SEP=';'
 # The zip of the APK's entries; without it nothing can be added to base.apk.
 command -v zip >/dev/null || { echo "build-apk.sh: no zip: it packs the APK (install zip, or zip.exe on Windows)"; exit 1; }
 rm -rf "$O" && mkdir -p "$O/classes" "$O/hidden-classes" "$O/dex" "$O/gen"
@@ -57,8 +61,8 @@ if [ -d app/hidden-api ]; then
   javac --release 8 -Xlint:-options -cp "$JAR" -d "$O/hidden-classes" $(find app/hidden-api -name '*.java')
 fi
 RUNTIME_JARS="$(ls app/libs/runtime/*.jar 2>/dev/null || true)"
-JAVAC_CP="$JAR:$O/hidden-classes"
-for rj in $RUNTIME_JARS; do JAVAC_CP="$JAVAC_CP:$rj"; done
+JAVAC_CP="$JAR${JAVAC_CP_SEP}$O/hidden-classes"
+for rj in $RUNTIME_JARS; do JAVAC_CP="$JAVAC_CP${JAVAC_CP_SEP}$rj"; done
 javac --release 8 -Xlint:-options -cp "$JAVAC_CP" -d "$O/classes" $(find app/src "$O/gen" -name '*.java')
 # d8 reads a file of its own arguments, which keeps the command line short: where the SDK's
 # wrapper is a batch file, the shell hands it to cmd.exe, which limits what a command line

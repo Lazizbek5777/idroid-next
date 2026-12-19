@@ -52,9 +52,13 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: tools/fwprep/go.mod
       - name: setup-dev --install
         # apt packages, then the SDK pieces (NDK 29, platform 37, ninja). --install exits 1
         # after installing (it asks for a re-check), so the re-check below is the gate.
+        # Only KEY=VALUE lines go to $GITHUB_ENV: ci-sdk prints its progress on stderr.
         run: |
           scripts/setup-dev.sh --install || true
           scripts/ci-sdk.sh | tee -a "$GITHUB_ENV"
