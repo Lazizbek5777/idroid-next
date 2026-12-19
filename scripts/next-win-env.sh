@@ -1,0 +1,88 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# Sourced (`. scripts/next-win-env.sh`) by the iDroid Next wrapper scripts on Windows
+# (Git Bash / MSYS2). It fills in what the upstream scripts assume a POSIX host already
+# has, without touching the upstream scripts themselves:
+#
+#   - ANDROID_HOME / ANDROID_NDK as POSIX paths (the scripts glob them with `ls`)
+#   - NDK 29.0.14206865, CMake and Ninja from the Android SDK (CMake/Ninja on PATH)
+#   - Go from IDROID_GO or <workspace>/.tools/go/bin
+#   - zip and javac shims (IDROID_SHIM_BIN, default <workspace>/.tools/bin)
+#   - MSYS_NO_PATHCONV=1 so `docker -w /src/...` is not rewritten
+#
+# On Linux and macOS this file is a no-op (it only clears IDROID_ON_WINDOWS).
+# Every variable can be overridden by the caller before sourcing.
+
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*) IDROID_ON_WINDOWS=1 ;;
+  *) IDROID_ON_WINDOWS=0; return 0 2>/dev/null || exit 0 ;;
+esac
+
+_win_to_posix() {
+  # C:/a/b -> /c/a/b ; already POSIX stays as is
+  case "$1" in
+    [A-Za-z]:/*) printf '/%s/%s\n' "$(printf '%s' "${1%%:*}" | tr 'A-Z' 'a-z')" "${1#?:/}" ;;
+    *) printf '%s\n' "$1" ;;
+  esac
+}
+
+# Android SDK: honour an explicit ANDROID_HOME, otherwise the default install location.
+if [ -z "${ANDROID_HOME:-}" ]; then
+  for cand in "${LOCALAPPDATA:-$HOME/AppData/Local}/Android/Sdk" "$HOME/Android/Sdk" "$HOME/dev/env/android-sdk"; do
+    if [ -d "$cand/platforms" ]; then ANDROID_HOME="$cand"; break; fi
+  done
+fi
+[ -n "${ANDROID_HOME:-}" ] && ANDROID_HOME="$(_win_to_posix "$ANDROID_HOME")"
+export ANDROID_HOME
+
+# NDK: prefer the pinned 29.0.14206865, then any 29.*, then ANDROID_NDK_ROOT, then newest.
+if [ -z "${ANDROID_NDK:-}" ] && [ -n "${ANDROID_HOME:-}" ]; then
+  if [ -d "$ANDROID_HOME/ndk/29.0.14206865" ]; then
+    ANDROID_NDK="$ANDROID_HOME/ndk/29.0.14206865"
+  else
+    ANDROID_NDK="$(ls -d "$ANDROID_HOME"/ndk/29.* 2>/dev/null | sort -V | tail -1)"
+  fi
+  [ -n "$ANDROID_NDK" ] || ANDROID_NDK="${ANDROID_NDK_ROOT:-}"
+fi
+[ -n "${ANDROID_NDK:-}" ] && ANDROID_NDK="$(_win_to_posix "$ANDROID_NDK")"
+export ANDROID_NDK
+
+# CMake and Ninja: the SDK's own copies (newest cmake first), so no system install is needed.
+if [ -n "${ANDROID_HOME:-}" ] && [ -d "$ANDROID_HOME/cmake" ]; then
+  _sdk_cmake="$(ls -d "$ANDROID_HOME"/cmake/* 2>/dev/null | sort -V | tail -1)"
+  if [ -n "$_sdk_cmake" ] && [ -d "$_sdk_cmake/bin" ]; then
+    PATH="$_sdk_cmake/bin:$PATH"
+  fi
+fi
+
+# Go: project-local toolchain first, then PATH.
+if [ -z "${IDROID_GO:-}" ]; then
+  _here="$(cd "$(dirname "$0")" && pwd)"
+  for _cand in "$_here/../../.tools/go/bin/go" "$_here/../.tools/go/bin/go" \
+               "$HOME/Desktop/Idroid/.tools/go/bin/go" "$HOME/go/bin/go" "$HOME/sdk/go/bin/go"; do
+    if [ -x "$_cand" ]; then IDROID_GO="$_cand"; break; fi
+  done
+fi
+if [ -n "${IDROID_GO:-}" ]; then PATH="$(dirname "$IDROID_GO"):$PATH"; fi
+
+# Shims for zip (missing on Git Bash) and javac (POSIX classpath separator).
+if [ -z "${IDROID_SHIM_BIN:-}" ]; then
+  _here="$(cd "$(dirname "$0")" && pwd)"
+  for _cand in "$_here/../../.tools/bin" "$_here/../.tools/bin" "$HOME/Desktop/Idroid/.tools/bin"; do
+    if [ -d "$_cand" ]; then IDROID_SHIM_BIN="$_cand"; break; fi
+  done
+fi
+[ -n "${IDROID_SHIM_BIN:-}" ] && [ -d "$IDROID_SHIM_BIN" ] && PATH="$IDROID_SHIM_BIN:$PATH"
+export IDROID_SHIM_BIN
+
+# Docker on MSYS rewrites container paths (/src/...) into the Git install dir without this.
+MSYS_NO_PATHCONV=1
+export MSYS_NO_PATHCONV
+export PATH
+
+# A POSIX absolute path (/c/...) as a Windows path (C:/...) for programs that are not MSYS
+# (Go's linker, the SDK's tools). `pwd -W` is MSYS-only.
+idroid_winpath() {
+  if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s\n' "$1"; fi
+}

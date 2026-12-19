@@ -1,0 +1,97 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Runs the Android app's host-side Java unit tests (the same steps as the
+# "Java unit tests" job in .github/workflows/test.yml). Needs javac, java,
+# ANDROID_HOME with a platform android.jar, and (on Windows) the tools/ shims.
+set -e
+cd "$(dirname "$0")/.."
+. scripts/next-win-env.sh
+mkdir -p build/host/java-classes
+javac --release 8 -encoding UTF-8 -Xlint:all -Xlint:-options -d build/host/java-classes \
+  app/src/dev/idroid/panel/PhoneDisplay.java tests/android/PhoneDisplayTest.java \
+  app/src/dev/idroid/panel/SileoBootstrap.java app/src/dev/idroid/panel/SileoDownload.java \
+  tests/host/SileoBootstrapTest.java \
+  app/src/dev/idroid/panel/PosterCache.java tests/android/PosterCacheTest.java \
+  app/src/dev/idroid/panel/MacDesktop.java tests/android/MacDesktopTest.java \
+  app/src/dev/idroid/panel/ScrollPacing.java tests/android/ScrollPacingTest.java \
+  app/src/dev/idroid/panel/MacKeyMap.java tests/android/MacKeyMapTest.java \
+  tests/host/MacKeyMapCharTest.java \
+  app/src/dev/idroid/panel/ExternalTrackpad.java tests/android/ExternalTrackpadTest.java \
+  app/src/dev/idroid/panel/AvcProtocol.java tests/android/AvcProtocolTest.java \
+  app/src/dev/idroid/panel/BluetoothDiscovery.java tests/android/BluetoothDiscoveryTest.java \
+  app/src/dev/idroid/panel/BluetoothAttributes.java tests/android/BluetoothAttributesTest.java \
+  app/src/dev/idroid/panel/BluetoothSbc.java app/src/dev/idroid/panel/BluetoothSink.java \
+  tests/android/BluetoothSinkTest.java \
+  app/src/dev/idroid/panel/TorchLinkState.java tests/host/TorchLinkTest.java \
+  app/src/dev/idroid/panel/FirmwareChunkLog.java tests/host/FirmwareChunkLogTest.java \
+  app/src/dev/idroid/panel/FirmwareConnections.java tests/host/FirmwareConnectionsTest.java \
+  app/src/dev/idroid/panel/IpaPayload.java app/src/dev/idroid/panel/IpaSpace.java \
+  tests/host/IpaSpaceTest.java tests/host/IpaPayloadTest.java \
+  app/src/dev/idroid/panel/InstallJobs.java tests/host/InstallJobsTest.java \
+  app/src/dev/idroid/panel/MotionAxes.java tests/host/MotionAxesTest.java \
+  app/src/dev/idroid/panel/BundleAssets.java tests/host/BundleAssetsTest.java \
+  app/src/dev/idroid/panel/FirmwareRange.java tests/host/FirmwareRangeTest.java \
+  app/src/dev/idroid/panel/PanelOutbox.java tests/host/PanelOutboxTest.java \
+  app/src/dev/idroid/panel/PanelOutput.java tests/host/PanelOutputTest.java \
+  app/src/dev/idroid/panel/VolumeKeys.java tests/android/VolumeKeysTest.java \
+  app/src/dev/idroid/panel/OrientationLockSyncState.java tests/host/OrientationLockSyncTest.java \
+  app/src/dev/idroid/panel/IosFileTree.java tests/host/IosFileTreeTest.java \
+  app/src/dev/idroid/panel/SendToAndroidState.java tests/host/SendToAndroidStateTest.java \
+  app/src/dev/idroid/panel/FirmwareStaging.java tests/host/FirmwareStagingTest.java \
+  app/src/dev/idroid/panel/AppCrashes.java tests/android/AppCrashesTest.java \
+  app/src/dev/idroid/panel/GpuCacheKey.java tests/android/GpuCacheKeyTest.java \
+  app/src/dev/idroid/panel/LocalSocketInput.java tests/android/LocalSocketInputTest.java \
+  app/src/dev/idroid/panel/BootWait.java tests/android/BootWaitTest.java \
+  app/src/dev/idroid/panel/BootStats.java tests/android/BootStatsTest.java \
+  app/src/dev/idroid/panel/CameraSelection.java tests/android/CameraSelectionTest.java \
+  app/src/dev/idroid/panel/CameraYuv.java tests/android/CameraYuvTest.java \
+  app/src/dev/idroid/panel/ExitSummary.java tests/android/ExitSummaryTest.java \
+  app/src/dev/idroid/panel/HapticDetector.java tests/android/HapticDetectorTest.java \
+  app/src/dev/idroid/panel/NetworkReport.java tests/android/NetworkReportTest.java \
+  app/src/dev/idroid/panel/UpdateSite.java app/src/dev/idroid/panel/UpdateFeed.java \
+  tests/android/UpdateSiteTest.java tests/android/UpdateFeedTest.java \
+  app/src/dev/idroid/panel/NetworkSummary.java tests/host/NetworkSummaryTest.java
+for cls in SileoBootstrapTest PhoneDisplayTest PosterCacheTest MacDesktopTest ScrollPacingTest MacKeyMapTest \
+           ExternalTrackpadTest AvcProtocolTest BluetoothDiscoveryTest BluetoothAttributesTest \
+           BluetoothSinkTest TorchLinkTest FirmwareChunkLogTest \
+           FirmwareConnectionsTest IpaSpaceTest IpaPayloadTest \
+           InstallJobsTest MotionAxesTest BundleAssetsTest FirmwareRangeTest PanelOutboxTest PanelOutputTest \
+           VolumeKeysTest OrientationLockSyncTest IosFileTreeTest SendToAndroidStateTest FirmwareStagingTest \
+           AppCrashesTest \
+           CameraSelectionTest \
+           BootStatsTest GpuCacheKeyTest LocalSocketInputTest BootWaitTest CameraYuvTest ExitSummaryTest HapticDetectorTest NetworkReportTest \
+           UpdateSiteTest UpdateFeedTest NetworkSummaryTest MacKeyMapCharTest; do
+  if java -cp build/host/java-classes "dev.idroid.panel.$cls" > "build/host/java-$cls.log" 2>&1; then
+    echo "PASS $cls"
+  else
+    echo "FAIL $cls"
+    FAILED="$FAILED $cls"
+  fi
+done
+ANDROID_JAR="$(ls "$ANDROID_HOME"/platforms/android-*/android.jar | sort -V | tail -1)"
+mkdir -p build/host/hidden-classes
+javac --release 8 -encoding UTF-8 -Xlint:-options -cp "$ANDROID_JAR" -d build/host/hidden-classes \
+  $(find app/hidden-api -name '*.java')
+# Classpath separator: ':' on POSIX, ';' on Windows (the JVM there splits on ';' only).
+case "${IDROID_ON_WINDOWS:-0}" in
+  1) CP_SEP=';'; ANDROID_JAR_W="$(idroid_winpath "$ANDROID_JAR")" ;;
+  *) CP_SEP=':'; ANDROID_JAR_W="$ANDROID_JAR" ;;
+esac
+PRIV_CP="${ANDROID_JAR_W}${CP_SEP}build/host/hidden-classes${CP_SEP}build/host/java-classes"
+for rj in app/libs/runtime/*.jar; do PRIV_CP="$PRIV_CP${CP_SEP}$rj"; done
+javac --release 8 -encoding UTF-8 -Xlint:-options -cp "$PRIV_CP" -d build/host/java-classes \
+  app/src/dev/idroid/panel/PrivilegeBinderProvider.java \
+  app/src/dev/idroid/panel/PrivilegeRootServer.java \
+  app/src/dev/idroid/panel/HostPrivilege.java \
+  tests/android/HostPrivilegeTest.java
+if java -cp "$PRIV_CP" dev.idroid.panel.HostPrivilegeTest > build/host/java-HostPrivilegeTest.log 2>&1; then
+  echo "PASS HostPrivilegeTest"
+else
+  echo "FAIL HostPrivilegeTest"
+  FAILED="$FAILED HostPrivilegeTest"
+fi
+if [ -n "$FAILED" ]; then
+  echo "test-java-host: failed:$FAILED"
+  exit 1
+fi
+echo "test-java-host: all passed"
