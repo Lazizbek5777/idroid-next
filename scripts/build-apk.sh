@@ -37,6 +37,16 @@ tool() {
 }
 D8="$(tool "$BT/d8")"
 APKSIGNER="$(tool "$BT/apksigner")"
+# On Windows the batch-file tools (d8.bat, apksigner.bat) run under cmd.exe, which cannot
+# read the MSYS /c/... paths the scripts pass (the Android SDK's own windows-1 file mode is
+# on in this repository, so the batch files do not convert them either). Wrap them with the
+# Windows path forms; on POSIX nothing changes. See scripts/next-win-env.sh.
+. scripts/next-win-env.sh
+if [ "${IDROID_ON_WINDOWS:-0}" = 1 ]; then
+  case "$JAR" in /*) JAR="$(idroid_winpath "$JAR")" ;; esac
+  case "$D8" in *.bat) D8="$(idroid_bat "$D8" --lib "$JAR" --min-api 26 --output build/apk/dex @build/apk/dex-args.txt)" ;; esac
+  case "$APKSIGNER" in *.bat) APKSIGNER="$(idroid_bat "$APKSIGNER" sign --ks build/debug.keystore --ks-pass pass:android --key-pass pass:android --out build/apk/idroid.apk build/apk/aligned.apk)" ;; esac
+fi
 # The zip of the APK's entries; without it nothing can be added to base.apk.
 command -v zip >/dev/null || { echo "build-apk.sh: no zip: it packs the APK (install zip, or zip.exe on Windows)"; exit 1; }
 rm -rf "$O" && mkdir -p "$O/classes" "$O/hidden-classes" "$O/dex" "$O/gen"

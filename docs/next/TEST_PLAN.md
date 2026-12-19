@@ -59,9 +59,11 @@ and is the first thing Sprint 1 CI must measure.
 
 ## 4. Known gaps (from AUDIT_REPORT §7 and this run)
 
-1. No Windows CI runner (`.github/workflows/` has none): the Windows path is proven only by
-   this audit. `scripts/test-java-host.sh` + `scripts/next-win-env.sh` make a Windows job
-   possible.
+1. No Windows CI runner upstream (`.github/workflows/` has none): the Windows path is proven
+   only by this audit. The fork adds `.github/workflows/next-ci.yml` (windows-latest pins
+   the 36/41 Java baseline, builds kernel + fwprep + APK; ubuntu-24.04 runs `test-all.sh`).
+   First real run pending push — the Linux run is what confirms the XFAIL suites are green
+   on a POSIX host.
 2. `scripts/test-host.sh` / `test-guest.sh` need an arm64 host or device; no emulator run
    was recorded here (Docker is linux/x86_64, cannot execute arm64 ikernel natively).
 3. `test_bench_compare.py` and `test_host_wrapper.py` execute shell scripts via

@@ -21,3 +21,6 @@ Unified scripts (see `MASTER_PLAN.md` §4): `scripts/setup-dev.sh`, `audit.sh`,
 `next-win-env.sh`, `build-android.sh`, `build-host.sh`, `build-firmware-tools.sh`,
 `build-all.sh`, `package-apk.sh`, `test-all.sh`, `benchmark.sh`, `test-java-host.sh`,
 `install-device.sh`, `collect-logs.sh`, `device-check.sh`, `validate-run.sh`, `clean.sh`.
+
+Sprint 1 (fork CI): `.github/workflows/next-ci.yml` (ubuntu-24.04 + windows-latest jobs) and
+`scripts/ci-sdk.sh` (idempotent SDK provisioning for CI runners).

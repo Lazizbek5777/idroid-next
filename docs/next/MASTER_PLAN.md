@@ -71,6 +71,7 @@ All in `scripts/`, POSIX `sh`, SPDX `GPL-3.0-or-later`, LF; they source
 | `test-all.sh [--full]` | host suites (translations, gpu-perf, java, host-python, scripts-python, triage, fwprep-go in Docker); `--full` adds device suites when a device is attached | see §6 |
 | `benchmark.sh [--host|--compare …|--gaps …]` | host gate (`gpu/perf`, bench-compare); device compare/gaps | host gate OK (Windows note) |
 | `test-java-host.sh` | the CI "Java unit tests" job locally | 36/41 pass on Windows |
+| `ci-sdk.sh` | idempotent SDK pieces for CI (NDK 29, platform 37.0, Windows build-tools) | no-op when present |
 | `install-device.sh [--start]` | adb install + arm64 check + phantom-process switches | requires device |
 | `collect-logs.sh [OUT]` | ikernel.log / gpu-host.log / logcat / getprop + `triage-log.sh` | offline mode OK |
 | `device-check.sh` | requirements PASS/FAIL per line | requires device |

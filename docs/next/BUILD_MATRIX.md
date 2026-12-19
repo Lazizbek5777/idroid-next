@@ -117,3 +117,6 @@ C++ `tests/host` binaries, `tests/guest` (89 arm64e), `tests/abi`, GPU stack.
    assert presence instead (upstream `apk.yml` does this check outside the script).
 3. Go host tests and Java tests only run on `ubuntu-24.04`; a Windows job for
    `scripts/test-java-host.sh` (with the shims) would lock in the 36/41 baseline.
+   Addressed on the fork by `.github/workflows/next-ci.yml` (windows-latest job pins
+   `JAVA_XFAIL_CLASSES` = the 5 POSIX-only classes; linux job runs `test-all.sh` +
+   `build-all.sh` + `benchmark.sh --host`); first real run pending push.

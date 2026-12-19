@@ -24,6 +24,12 @@ cd "$(dirname "$0")/.."
 FULL=0
 [ "${1:-}" = --full ] && FULL=1
 LOG=build/logs/tests
+# Container paths for Docker on Windows (Git Bash rewrites /src/... in an argument to a
+# Windows path; MSYS_NO_PATHCONV=1 from next-win-env.sh stops that, so -v gets the
+# C:/... form from `pwd -W` and the container gets /src).
+HOSTROOT="$(pwd)"
+[ "$IDROID_ON_WINDOWS" = 1 ] && HOSTROOT="$(pwd -W)"
+export HOSTROOT
 mkdir -p "$LOG"
 FAILED=0
 XFAILED=0
@@ -63,7 +69,7 @@ suite host-python  $PY -m unittest discover -s tests/host -p 'test_*.py'
 suite scripts-python $PY -m unittest discover -s scripts -p 'test_*.py'
 suite triage       sh tests/host/triagelogtest.sh
 if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
-  suite fwprep-go sh -c 'MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd -W 2>/dev/null || pwd)":/src -w /src/tools/fwprep golang:1.26 bash -c "apt-get update -q >/dev/null 2>&1; apt-get install -y -q gcc libc6-dev zlib1g-dev patch >/dev/null 2>&1; ./with-apfs.sh vet ./... && ./with-apfs.sh test ./... && ./with-apfs.sh test -run \"^TestReader\" github.com/blacktop/go-apfs"'
+  suite fwprep-go sh -c 'MSYS_NO_PATHCONV=1 docker run --rm -v "$HOSTROOT":/src -w /src/tools/fwprep golang:1.26 bash -c "apt-get update -q >/dev/null 2>&1; apt-get install -y -q gcc libc6-dev zlib1g-dev patch >/dev/null 2>&1; ./with-apfs.sh vet ./... && ./with-apfs.sh test ./... && ./with-apfs.sh test -run \"^TestReader\" github.com/blacktop/go-apfs"'
 else
   printf '  %-16s SKIP (no Docker)\n' fwprep-go
 fi

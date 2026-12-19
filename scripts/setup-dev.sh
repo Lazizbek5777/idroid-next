@@ -52,6 +52,17 @@ if [ -n "${ANDROID_HOME:-}" ] && { [ -f "$ANDROID_HOME/platforms/android-37.0/an
 else
   echo "  MISSING Android SDK platform 37 (build-apk.sh needs its android.jar)"; MISSING=$((MISSING+1))
 fi
+if [ "$IDROID_ON_WINDOWS" = 1 ] && [ -n "${ANDROID_HOME:-}" ] && [ -d "$ANDROID_HOME/build-tools" ]; then
+  # build-apk.sh calls d8.bat and apksigner.bat; on Windows their wrapper needs cmd.exe, and
+  # build-apk.sh runs them through scripts/next-win-env.sh (idroid_bat). Nothing to install;
+  # this line only records that the SDK's build-tools are present for the check.
+  BT="$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+  if [ -f "$ANDROID_HOME/build-tools/$BT/d8.bat" ] || [ -f "$ANDROID_HOME/build-tools/$BT/d8" ]; then
+    echo "  ok      build-tools $BT (d8, apksigner, aapt2, zipalign)"
+  else
+    echo "  MISSING build-tools (d8/apksigner)"; MISSING=$((MISSING+1))
+  fi
+fi
 
 # Optional: GPU host (Rust) and a connected device. Reported, never counted.
 if command -v rustc >/dev/null 2>&1; then echo "  info    rustc $(rustc --version | awk '{print $2}') — GPU host buildable"; else echo "  info    rustc not installed — GPU host cannot be built here (needs macOS or Linux + Rust nightly)"; fi

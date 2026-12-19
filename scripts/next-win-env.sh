@@ -20,14 +20,21 @@ case "$(uname -s)" in
 esac
 
 _win_to_posix() {
-  # C:/a/b -> /c/a/b ; already POSIX stays as is
-  case "$1" in
-    [A-Za-z]:/*) printf '/%s/%s\n' "$(printf '%s' "${1%%:*}" | tr 'A-Z' 'a-z')" "${1#?:/}" ;;
-    *) printf '%s\n' "$1" ;;
+  # C:/a/b or C://a//b -> /c/a/b ; already POSIX stays as is.
+  # (Backslashes are normalised first: a case pattern in this sh treats a backslash inside a
+  # variable value as an escape, so C://Users would not match [A-Za-z]:/*.)
+  _p="$(printf '%s' "$1" | tr '\\' '/')"
+  case "$_p" in
+    [A-Za-z]:/*) printf '/%s/%s\n' "$(printf '%s' "${_p%%:*}" | tr 'A-Z' 'a-z')" "${_p#?:/}" ;;
+    *) printf '%s\n' "$_p" ;;
   esac
 }
 
 # Android SDK: honour an explicit ANDROID_HOME, otherwise the default install location.
+# GitHub's Windows runners set ANDROID_HOME to the C://... form; convert it too.
+if [ -n "${ANDROID_HOME:-}" ]; then
+  ANDROID_HOME="$(_win_to_posix "$ANDROID_HOME")"
+fi
 if [ -z "${ANDROID_HOME:-}" ]; then
   for cand in "${LOCALAPPDATA:-$HOME/AppData/Local}/Android/Sdk" "$HOME/Android/Sdk" "$HOME/dev/env/android-sdk"; do
     if [ -d "$cand/platforms" ]; then ANDROID_HOME="$cand"; break; fi
@@ -50,7 +57,7 @@ export ANDROID_NDK
 
 # CMake and Ninja: the SDK's own copies (newest cmake first), so no system install is needed.
 if [ -n "${ANDROID_HOME:-}" ] && [ -d "$ANDROID_HOME/cmake" ]; then
-  _sdk_cmake="$(ls -d "$ANDROID_HOME"/cmake/* 2>/dev/null | sort -V | tail -1)"
+  _sdk_cmake="$(ls -d "$ANDROID_HOME"/cmake/* 2>/dev/null | sort -V | tail -1 || true)"
   if [ -n "$_sdk_cmake" ] && [ -d "$_sdk_cmake/bin" ]; then
     PATH="$_sdk_cmake/bin:$PATH"
   fi
@@ -63,6 +70,8 @@ if [ -z "${IDROID_GO:-}" ]; then
                "$HOME/Desktop/Idroid/.tools/go/bin/go" "$HOME/go/bin/go" "$HOME/sdk/go/bin/go"; do
     if [ -x "$_cand" ]; then IDROID_GO="$_cand"; break; fi
   done
+  # On CI (GITHUB_PATH) or a machine with Go already on PATH, keep the PATH one.
+  if [ -z "${IDROID_GO:-}" ] && command -v go >/dev/null 2>&1; then IDROID_GO="$(command -v go)"; fi
 fi
 if [ -n "${IDROID_GO:-}" ]; then PATH="$(dirname "$IDROID_GO"):$PATH"; fi
 
@@ -82,7 +91,34 @@ export MSYS_NO_PATHCONV
 export PATH
 
 # A POSIX absolute path (/c/...) as a Windows path (C:/...) for programs that are not MSYS
-# (Go's linker, the SDK's tools). `pwd -W` is MSYS-only.
+# (Go's linker, the SDK's tools, apksigner.bat). `pwd -W` is MSYS-only.
 idroid_winpath() {
   if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s\n' "$1"; fi
+}
+
+# The Android SDK's batch-file tools (apksigner.bat, d8.bat, ...) run under cmd.exe, which
+# does not understand the MSYS /c/... form the scripts pass in ANDROID_HOME. This helper
+# writes a one-line wrapper beside the original (apksigner.idroid.bat) that rewrites the
+# known path arguments to Windows form, then calls the original batch file unchanged.
+# The caller runs the wrapper as `"$(idroid_bat "$BT/apksigner.bat")" args...`; the batch
+# file's exit code is the command's.
+#   idroid_bat FILE.bat [args...]   (args: what will be passed; only path arguments matter)
+idroid_bat() {
+  _bat="$1"; shift
+  _dir="$(dirname "$_bat")"; _base="$(basename "$_bat" .bat)"
+  _real="$(basename "$_bat")"
+  _win="$_dir/${_base}.idroid.bat"
+  _a=""
+  while [ $# -gt 0 ]; do
+    _v="$1"; shift
+    case "$_v" in
+      /[A-Za-z]/*|[A-Za-z]:/*) _v="$(idroid_winpath "$_v")" ;;
+    esac
+    _a="$_a $_v"
+  done
+  # Rewritten on every call: the arguments (paths, output files) change between calls.
+  # The batch file runs with the caller's current directory (pushd), so relative @argfiles
+  # (d8 reads a file of arguments) resolve as the script intended.
+  printf '@echo off\r\npushd "%%CD%%" >nul\r\ncall "%%~dp0%s"%s\r\nset "_idroid_rc=%%ERRORLEVEL%%"\r\npopd >nul\r\nexit /b %%_idroid_rc%%\r\n' "$_real" "$_a" > "$_win"
+  printf '%s\n' "$_win"
 }

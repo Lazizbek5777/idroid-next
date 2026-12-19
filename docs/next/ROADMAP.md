@@ -8,7 +8,7 @@ Companion to MASTER_PLAN.md. Phases are sequential in dependencies but may overl
 | Phase | Name | Scope | Exit criterion | Depends on |
 | --- | --- | --- | --- | --- |
 | 0 | Audit & Sprint 0 | upstream audit, 10 docs, unified scripts, Windows toolchain, host baseline | docs complete; `scripts/test-all.sh` host suites run; builds measured (BUILD_MATRIX) | — |
-| 1 | CI for the fork | GitHub Actions on `Lazizbek5777/idroid-next`: Linux (ubuntu-24.04) host suites + build-ikernel + build-host + fwprep; Windows job (Git Bash + `next-win-env.sh` + `test-java-host.sh`); PR hygiene | every job green on `main`; Windows job pins 36/41 baseline (or 41/41 after POSIX-free fixes) | 0 |
+| 1 | CI for the fork | GitHub Actions on `Lazizbek5777/idroid-next` (`.github/workflows/next-ci.yml`): Linux (ubuntu-24.04) host suites + `build-all.sh` + `benchmark.sh --host`; Windows (windows-latest, Git Bash) `test-java-host.sh` 36/41 pin + ikernel + fwprep + APK release check; `scripts/ci-sdk.sh`; PR hygiene | every job green on `main`; Windows job pins 36/41 baseline (or 41/41 after POSIX-free fixes) | 0 |
 | 2 | Device lab | one Adreno 740/840 phone + one Mali phone; `device-check.sh` PASS; scripted first run (`demo.sh`); `validate-run.sh` PASS; baseline numbers (PERFORMANCE_PLAN §4) | two qualified devices in DEVICE_MATRIX; run report per device | 0 |
 | 3 | Kernel fast paths | profile `bench.c` classes; optimize one hot class; ABI tests unchanged | bench-compare: no regression > 15 %; ≥ 1 class improved ≥ 10 % with numbers | 2 |
 | 4 | Firmware tooling | `fwprep verify -root`; device profile table keyed by model+build; install timing on device | verify catches a half-installed root; new device added as data only | 1, 2 |
@@ -102,11 +102,15 @@ All must be true and evidenced in the release notes:
 
 ## 7. Sprint 1 backlog (first concrete tasks, in order)
 
-1. Add `.github/workflows/next.yml`: job `host` (ubuntu-24.04) → `scripts/test-all.sh`
-   (host) and `scripts/build-all.sh`; job `windows` (windows-latest, Git Bash) →
-   `scripts/setup-dev.sh --check`, `scripts/test-java-host.sh`, `scripts/build-firmware-tools.sh android`.
+1. DONE (2026-12-20): `.github/workflows/next-ci.yml` — job `linux` (ubuntu-24.04) →
+   `setup-dev.sh --install`, `ci-sdk.sh`, `audit.sh`, `test-all.sh`, `build-all.sh`,
+   `benchmark.sh --host`; job `windows` (windows-latest, Git Bash) → SDK packages,
+   `audit.sh`, `setup-dev.sh`, `test-java-host.sh` (36/41 pin), `build-android.sh`,
+   `build-firmware-tools.sh android`, `package-apk.sh --release-check`, `benchmark.sh --host`.
+   First real run pending (push).
 2. Fix the POSIX-only assumptions in the Windows-failing Java tests (if trivial) or pin
-   them as expected-on-Windows; record the Linux numbers in BUILD_MATRIX §5.
+   them as expected-on-Windows (done: `test-all.sh` XFAIL, `next-ci.yml` JAVA_XFAIL_CLASSES);
+   record the Linux numbers in BUILD_MATRIX §5 (needs the linux job run).
 3. `fwprep verify -root` + tests (Go, host-side).
 4. `scripts/validate-run.sh` dry-run against a phone; fill DEVICE_MATRIX §3 with measured
    rows; first PERFORMANCE_PLAN §4 baseline.

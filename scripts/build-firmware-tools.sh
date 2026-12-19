@@ -19,6 +19,8 @@ build_android() {
   command -v go >/dev/null || { echo "build-firmware-tools.sh: needs Go (tools/fwprep/go.mod)" >&2; exit 1; }
   NDK="${ANDROID_NDK:?set ANDROID_NDK (or run scripts/next-win-env.sh)}"
   CC="$NDK/toolchains/llvm/prebuilt/$(ls "$NDK/toolchains/llvm/prebuilt" | head -1)/bin/aarch64-linux-android29-clang"
+  # Go's cgo driver on Windows wants an absolute CC (C:/...), and its linker a Windows -o path.
+  [ "$IDROID_ON_WINDOWS" = 1 ] && CC="$(idroid_winpath "$CC")"
   mkdir -p build/android
   OUT="$(pwd)/build/android/fwprep"
   [ "$IDROID_ON_WINDOWS" = 1 ] && OUT="$(idroid_winpath "$OUT")"
