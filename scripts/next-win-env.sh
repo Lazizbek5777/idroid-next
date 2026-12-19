@@ -63,10 +63,11 @@ if [ -n "${ANDROID_HOME:-}" ] && [ -d "$ANDROID_HOME/cmake" ]; then
   fi
 fi
 
-# Go: project-local toolchain first, then a Go already on PATH (CI setup-go, or a system
-# install). PATH is never set to a directory that does not exist: on a CI runner the
-# project-local .tools toolchain is absent, and the old loop could leave PATH=/go/bin for a
-# nonexistent /go (setup-go puts go on PATH, GOROOT=/opt/hostedtoolcache/go/...).
+# Go: a Go already on PATH first (CI setup-go, or a system install), then the
+# project-local toolchain (the developer machine). On a CI runner .tools is absent, and an
+# earlier version of this block could leave PATH=/go/bin for a nonexistent /go; PATH is only
+# ever extended with a directory that exists and holds go.
+if [ -z "${IDROID_GO:-}" ] && command -v go >/dev/null 2>&1; then IDROID_GO="$(command -v go)"; fi
 if [ -z "${IDROID_GO:-}" ]; then
   _here="$(cd "$(dirname "$0")" && pwd)"
   for _cand in "$_here/../../.tools/go/bin/go" "$_here/../.tools/go/bin/go" \
@@ -74,8 +75,7 @@ if [ -z "${IDROID_GO:-}" ]; then
     if [ -x "$_cand" ]; then IDROID_GO="$_cand"; break; fi
   done
 fi
-if [ -z "${IDROID_GO:-}" ] && command -v go >/dev/null 2>&1; then IDROID_GO="$(command -v go)"; fi
-if [ -n "${IDROID_GO:-}" ] && [ -d "$(dirname "$IDROID_GO")" ]; then PATH="$(dirname "$IDROID_GO"):$PATH"; fi
+if [ -n "${IDROID_GO:-}" ] && [ -x "$IDROID_GO" ]; then PATH="$(dirname "$IDROID_GO"):$PATH"; fi
 
 # Shims for zip (missing on Git Bash) and javac (POSIX classpath separator).
 if [ -z "${IDROID_SHIM_BIN:-}" ]; then

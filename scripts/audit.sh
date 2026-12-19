@@ -27,7 +27,8 @@ PLATFORM_OK=no
 
 DEVICE="none"
 if [ -n "$ADB" ]; then
-  DEVICE="$(adb devices 2>/dev/null | awk 'NR>1 && $2=="device" {print $1; exit}')"
+  # adb without a running server (a fresh CI runner, no device) exits 1: that is "none".
+  DEVICE="$( (adb devices 2>/dev/null || true) | awk 'NR>1 && $2=="device" {print $1; exit}')"
   [ -n "$DEVICE" ] || DEVICE="none"
 fi
 

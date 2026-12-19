@@ -67,7 +67,7 @@ fi
 # Optional: GPU host (Rust) and a connected device. Reported, never counted.
 if command -v rustc >/dev/null 2>&1; then echo "  info    rustc $(rustc --version | awk '{print $2}') — GPU host buildable"; else echo "  info    rustc not installed — GPU host cannot be built here (needs macOS or Linux + Rust nightly)"; fi
 if command -v adb >/dev/null 2>&1; then
-  DEV="$(adb devices 2>/dev/null | awk 'NR>1 && $2=="device" {print $1; exit}')"
+  DEV="$( (adb devices 2>/dev/null || true) | awk 'NR>1 && $2=="device" {print $1; exit}')"
   echo "  info    device: ${DEV:-none attached}"
 fi
 
