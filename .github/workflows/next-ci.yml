@@ -109,9 +109,24 @@ jobs:
           done
           ls "$SDK/platforms" "$SDK/ndk"
       - name: audit
-        # `bash -x` so a failure on a runner we cannot see the log of shows which command
-        # exited (the job log of a fork is only readable with admin rights).
-        run: bash -x scripts/audit.sh
+        # Traced into a log file and echoed into the job summary: the job log of a fork is
+        # only downloadable with admin rights, the summary is readable.
+        run: |
+          set +e
+          bash -x scripts/audit.sh > audit-win.log 2>&1
+          rc=$?
+          cat audit-win.log
+          {
+            echo '```'
+            echo "audit rc=$rc"
+            echo "PATH=$PATH"
+            echo "ANDROID_HOME=$ANDROID_HOME"
+            echo "ANDROID_NDK=$ANDROID_NDK"
+            type -a go cmake ninja javac zip unzip adb 2>&1
+            cat audit-win.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit $rc
       - name: setup-dev (check)
         run: sh scripts/setup-dev.sh
       - name: Java host tests
