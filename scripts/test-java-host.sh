@@ -84,7 +84,17 @@ javac --release 8 -encoding UTF-8 -Xlint:-options -cp "$PRIV_CP" -d build/host/j
   app/src/dev/idroid/panel/PrivilegeRootServer.java \
   app/src/dev/idroid/panel/HostPrivilege.java \
   tests/android/HostPrivilegeTest.java
-if java -cp "$PRIV_CP" dev.idroid.panel.HostPrivilegeTest > build/host/java-HostPrivilegeTest.log 2>&1; then
+# The JVM is not an MSYS program: on Windows it needs the C:/... form of every classpath
+# entry (the javac shim there rewrites the POSIX form itself). A ';' list of C:/... paths is
+# not an MSYS path list, so cygpath leaves it alone.
+PRIV_CP_JVM="$PRIV_CP"
+if [ "${IDROID_ON_WINDOWS:-0}" = 1 ]; then
+  PRIV_CP_JVM="$ANDROID_JAR_W"
+  for c in build/host/hidden-classes build/host/java-classes app/libs/runtime/*.jar; do
+    PRIV_CP_JVM="$PRIV_CP_JVM;$(idroid_winpath "$c")"
+  done
+fi
+if java -cp "$PRIV_CP_JVM" dev.idroid.panel.HostPrivilegeTest > build/host/java-HostPrivilegeTest.log 2>&1; then
   echo "PASS HostPrivilegeTest"
 else
   echo "FAIL HostPrivilegeTest"
