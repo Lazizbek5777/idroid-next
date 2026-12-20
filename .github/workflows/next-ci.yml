@@ -159,7 +159,11 @@ jobs:
           ann warning java-head "$(tr -d '\r' < build-java.log | head -3 | tr '\n' ' | ')"
           tr -d '\r' < build-java.log > build-java-lf.log
           # tr first, then grep -a: the runner's log has NUL bytes, grep would call it binary.
-          tr -d '\r\000' < build-java.log | grep -a -E 'app classpath order|error:|FAIL HostPrivilege' | head -8 | while IFS= read -r l; do ann warning java-diag "$l"; done
+          # The matches go to a file, then one annotation per line (printf takes the text as
+          # an argument, so a line is never read as a format).
+          tr -d '\r\000' < build-java.log | grep -a -E 'app classpath order|error:|FAIL HostPrivilege' | head -8 > build-java-diag.txt || true
+          n=0
+          while IFS= read -r l; do n=$((n + 1)); printf '::warning title=java-diag-%d::%s\n' "$n" "$l"; done < build-java-diag.txt
           if [ $rc = 0 ]; then echo "java host tests: all passed"; exit 0; fi
           last="$(tr -d '\r' < build-java.log | grep '^test-java-host: failed:' | tail -1)"
           if [ "$last" = "test-java-host: failed: $JAVA_XFAIL_CLASSES" ]; then
