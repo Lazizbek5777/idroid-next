@@ -196,13 +196,13 @@ jobs:
           sh scripts/package-apk.sh --release-check > build-package.log 2>&1
           rc=$?
           tail -15 build-package.log
-          tr -d '\r\000' < build-package.log | grep -a -E 'error|Error|FAIL|missing|not found|No such|package-apk|build-apk' | head -10 > build-package-diag.txt || true
-          n=0
-          while IFS= read -r l; do n=$((n + 1)); printf '::warning title=apk-diag-%d::%s\n' "$n" "$l"; done < build-package-diag.txt
-          tr -d '\r\000' < build-package.log | tail -6 > build-package-tail.txt
-          n=0
-          while IFS= read -r l; do n=$((n + 1)); printf '::warning title=apk-tail-%d::%s\n' "$n" "$l"; done < build-package-tail.txt
-          printf '::warning title=apk-tools::BT=%s | keytool=%s | zip=%s | rc=%s\n' "$(ls "$ANDROID_HOME/build-tools" | tr '\n' ' ')" "$(command -v keytool || echo none)" "$(command -v zip || echo none)" "$rc"
+          # A fork's job log is private: the last lines and the tool paths go out as three
+          # single-line annotations (GitHub keeps ~10 warnings per step, so not one per line).
+          tr -d '\r\000' < build-package.log | tail -8 > build-package-tail.txt
+          tailmsg="$(tr '\n' '|' < build-package-tail.txt)"
+          printf '::warning title=apk-rc::rc=%s\n' "$rc"
+          printf '::warning title=apk-tail::%s\n' "$tailmsg"
+          printf '::warning title=apk-tools::BT=%s keytool=%s zip=%s\n' "$(ls "$ANDROID_HOME/build-tools" | tr '\n' ' ')" "$(command -v keytool || echo none)" "$(command -v zip || echo none)"
           exit $rc
       - name: benchmark (host gate)
         run: sh scripts/benchmark.sh --host
@@ -214,5 +214,6 @@ jobs:
           path: |
             build/logs/
             build-java.log
+            build-package.log
             audit-win.log
           if-no-files-found: ignore
