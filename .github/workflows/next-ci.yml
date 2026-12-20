@@ -112,6 +112,9 @@ jobs:
             printf 'y\n' | "$SDKM" --sdk_root="$SDK" "$pkg" || true
           done
           ls "$SDK/platforms" "$SDK/ndk"
+      - name: Install zip (Git Bash ships unzip but no zip; build-apk.sh packs the APK with it)
+        shell: bash
+        run: choco install zip -y --no-progress
       - name: audit
         # Informational (see the linux job): the Windows gates are setup-dev, the Java tests,
         # the kernel/fwprep/APK builds and the benchmark below. The output is kept in a log
@@ -179,7 +182,16 @@ jobs:
       - name: build fwprep (Android arm64)
         run: sh scripts/build-firmware-tools.sh android
       - name: package APK
-        run: sh scripts/package-apk.sh --release-check
+        run: |
+          mkdir -p build
+          set +e
+          sh scripts/package-apk.sh --release-check > build-package.log 2>&1
+          rc=$?
+          tail -15 build-package.log
+          tr -d '\r\000' < build-package.log | grep -a -E 'error|Error|FAIL|missing|not found|No such|package-apk|build-apk' | head -10 > build-package-diag.txt || true
+          n=0
+          while IFS= read -r l; do n=$((n + 1)); printf '::warning title=apk-diag-%d::%s\n' "$n" "$l"; done < build-package-diag.txt
+          exit $rc
       - name: benchmark (host gate)
         run: sh scripts/benchmark.sh --host
       - name: Logs on failure
