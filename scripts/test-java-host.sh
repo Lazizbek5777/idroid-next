@@ -68,10 +68,33 @@ for cls in SileoBootstrapTest PhoneDisplayTest PosterCacheTest MacDesktopTest Sc
     FAILED="$FAILED $cls"
   fi
 done
-ANDROID_JAR="$(ls "$ANDROID_HOME"/platforms/android-*/android.jar | sort -V | tail -1)"
+# Platform jar: android-37.0 first (what build-apk.sh and ci-sdk.sh use). Newer API levels
+# (e.g. an android-37.1 canary on a runner) can carry android.app.ContentProviderHolder
+# themselves with a different signature, which clashes with the hidden-api stub.
+ANDROID_JAR=""
+for p in android-37.0 android-37; do
+  if [ -f "$ANDROID_HOME/platforms/$p/android.jar" ]; then ANDROID_JAR="$ANDROID_HOME/platforms/$p/android.jar"; break; fi
+done
+[ -n "$ANDROID_JAR" ] || ANDROID_JAR="$(ls "$ANDROID_HOME"/platforms/android-*/android.jar | sort -V | tail -1)"
+echo "test-java-host: platform jar $ANDROID_JAR"
 mkdir -p build/host/hidden-classes
-javac --release 8 -encoding UTF-8 -Xlint:-options -cp "$ANDROID_JAR" -d build/host/hidden-classes \
-  $(find app/hidden-api -name '*.java')
+HIDDEN_SRC="$(find app/hidden-api -name '*.java')"
+# The stubs only fill what the platform jar lacks: a class the jar already declares is
+# skipped (the jar's version wins in javac anyway and the stub's @Override can clash).
+HIDDEN_USE=""
+JAVAP="$(dirname "$(command -v javac)")/javap"
+for f in $HIDDEN_SRC; do
+  cls="$(sed -n 's/^package \(.*\);/\1/p' "$f" | head -1).$(basename "$f" .java)"
+  if [ -x "$JAVAP" ] && "$JAVAP" -cp "$ANDROID_JAR" "$cls" >/dev/null 2>&1; then
+    echo "test-java-host: hidden-api stub $cls skipped (declared by the platform jar)"
+  else
+    HIDDEN_USE="$HIDDEN_USE $f"
+  fi
+done
+if [ -n "$HIDDEN_USE" ]; then
+  javac --release 8 -encoding UTF-8 -Xlint:-options -cp "$ANDROID_JAR" -d build/host/hidden-classes \
+    $HIDDEN_USE
+fi
 # Classpath separator: ':' on POSIX, ';' on Windows (the JVM there splits on ';' only).
 case "${IDROID_ON_WINDOWS:-0}" in
   1) CP_SEP=';'; ANDROID_JAR_W="$(idroid_winpath "$ANDROID_JAR")" ;;
