@@ -54,16 +54,41 @@ JAVAC_CP_SEP=':'
 # The zip of the APK's entries; without it nothing can be added to base.apk.
 command -v zip >/dev/null || { echo "build-apk.sh: no zip: it packs the APK (install zip, or zip.exe on Windows)"; exit 1; }
 rm -rf "$O" && mkdir -p "$O/classes" "$O/hidden-classes" "$O/dex" "$O/gen"
+# APP_ID=<package id> builds a side-by-side variant (e.g. dev.idroid.appdroid) next to the
+# stock app: the manifest keeps its package, so relative component names and R.java stay
+# dev.idroid.panel, and aapt2 renames the package in the APK. The provider authorities and
+# the constants the code looks them up by take the id too. Default: the manifest package.
+APP_ID="${APP_ID:-dev.idroid.panel}"
+LINK_MANIFEST=app/AndroidManifest.xml
+SRC_ROOT=app/src
+if [ "$APP_ID" != dev.idroid.panel ]; then
+  sed "s/dev\.idroid\.panel\./$APP_ID./g" app/AndroidManifest.xml > "$O/AndroidManifest.xml"
+  LINK_MANIFEST="$O/AndroidManifest.xml"
+  cp -R app/src "$O/src"
+  SRC_ROOT="$O/src"
+  # sed -i per file in a loop: find -exec with many files hits the exec env limit on MSYS.
+  for auth in files logs privilege; do
+    for f in $(find "$SRC_ROOT" -name '*.java'); do
+      sed -i "s/\"dev\.idroid\.panel\.$auth\"/\"$APP_ID.$auth\"/g" "$f"
+    done
+  done
+fi
 "$BT/aapt2" compile --dir app/res -o "$O/res.zip"
-"$BT/aapt2" link --debug-mode -o "$O/base.apk" -I "$JAR" --manifest app/AndroidManifest.xml --java "$O/gen" \
-  --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" "$O/res.zip"
+if [ "$APP_ID" = dev.idroid.panel ]; then
+  "$BT/aapt2" link --debug-mode -o "$O/base.apk" -I "$JAR" --manifest "$LINK_MANIFEST" --java "$O/gen" \
+    --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" "$O/res.zip"
+else
+  "$BT/aapt2" link --debug-mode -o "$O/base.apk" -I "$JAR" --manifest "$LINK_MANIFEST" \
+    --rename-manifest-package "$APP_ID" --java "$O/gen" \
+    --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" "$O/res.zip"
+fi
 if [ -d app/hidden-api ]; then
   javac --release 8 -Xlint:-options -cp "$JAR" -d "$O/hidden-classes" $(find app/hidden-api -name '*.java')
 fi
 RUNTIME_JARS="$(ls app/libs/runtime/*.jar 2>/dev/null || true)"
 JAVAC_CP="$JAR${JAVAC_CP_SEP}$O/hidden-classes"
 for rj in $RUNTIME_JARS; do JAVAC_CP="$JAVAC_CP${JAVAC_CP_SEP}$rj"; done
-javac --release 8 -Xlint:-options -cp "$JAVAC_CP" -d "$O/classes" $(find app/src "$O/gen" -name '*.java')
+javac --release 8 -Xlint:-options -cp "$JAVAC_CP" -d "$O/classes" $(find "$SRC_ROOT" "$O/gen" -name '*.java')
 # d8 reads a file of its own arguments, which keeps the command line short: where the SDK's
 # wrapper is a batch file, the shell hands it to cmd.exe, which limits what a command line
 # may carry, and the app's classes are more than that.
