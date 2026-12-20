@@ -90,9 +90,11 @@ ZIP_JAR="$ANDROID_JAR"
 HIDDEN_USE=""
 for f in $HIDDEN_SRC; do
   cls="$(sed -n 's/^package \(.*\);/\1/p' "$f" | head -1 | tr -d '\r').$(basename "$f" .java)"
+  # Any path ending in the class file: the name is unique inside a jar.
   if python -c 'import sys, zipfile
 with zipfile.ZipFile(sys.argv[1]) as z:
-    sys.exit(0 if sys.argv[2].replace(".", "/") + ".class" in z.namelist() else 1)' "$ZIP_JAR" "$cls"; then
+    n = sys.argv[2].replace(".", "/") + ".class"
+    sys.exit(0 if any(i.endswith(n) for i in z.namelist()) else 1)' "$ZIP_JAR" "$cls"; then
     echo "test-java-host: hidden-api stub $cls skipped (declared by the platform jar)"
   else
     HIDDEN_USE="$HIDDEN_USE $f"
