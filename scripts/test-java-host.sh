@@ -82,15 +82,17 @@ mkdir -p build/host/hidden-classes
 HIDDEN_SRC="$(find app/hidden-api -name '*.java')"
 # The stubs only fill what the platform jar lacks: a class the jar already declares is
 # skipped (the jar's version wins in javac anyway, and a stub's @Override can clash with it).
-# javap is next to javac; on Windows that is javac.exe beside the shim, so the jar path is
-# converted there (javap is a native program and does not take the MSYS form).
-JAVAP="$(dirname "$(command -v javac)")/javap"
-JAVAP_JAR="$ANDROID_JAR"
-[ "${IDROID_ON_WINDOWS:-0}" = 1 ] && [ -x "$JAVAP" ] && JAVAP_JAR="$(idroid_winpath "$ANDROID_JAR")"
+# The jar is read as a zip by python, not with javap: on Windows javap sits beside the
+# javac shim (a shell script), not beside javac.exe, and python needs the C:/... form of
+# the path there. The same python runs the check on both hosts.
+ZIP_JAR="$ANDROID_JAR"
+[ "${IDROID_ON_WINDOWS:-0}" = 1 ] && ZIP_JAR="$(idroid_winpath "$ANDROID_JAR")"
 HIDDEN_USE=""
 for f in $HIDDEN_SRC; do
-  cls="$(sed -n 's/^package \(.*\);/\1/p' "$f" | head -1).$(basename "$f" .java)"
-  if [ -x "$JAVAP" ] && "$JAVAP" -cp "$JAVAP_JAR" "$cls" >/dev/null 2>&1; then
+  cls="$(sed -n 's/^package \(.*\);/\1/p' "$f" | head -1 | tr -d '\r').$(basename "$f" .java)"
+  if python -c 'import sys, zipfile
+with zipfile.ZipFile(sys.argv[1]) as z:
+    sys.exit(0 if sys.argv[2].replace(".", "/") + ".class" in z.namelist() else 1)' "$ZIP_JAR" "$cls"; then
     echo "test-java-host: hidden-api stub $cls skipped (declared by the platform jar)"
   else
     HIDDEN_USE="$HIDDEN_USE $f"
