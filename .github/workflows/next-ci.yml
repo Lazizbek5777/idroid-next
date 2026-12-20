@@ -112,6 +112,14 @@ jobs:
             printf 'y\n' | "$SDKM" --sdk_root="$SDK" "$pkg" || true
           done
           ls "$SDK/platforms" "$SDK/ndk"
+          # The runner image presets ANDROID_NDK to its own NDK (27.x); the pinned 29 is the
+          # one the scripts build with (build-apk.sh compiles app/jni with it).
+          if [ -d "$SDK/ndk/$NDK_VERSION" ]; then
+            echo "ANDROID_NDK=$SDK/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+            printf '::warning title=ndk::%s (using %s)\n' "$(ls "$SDK/ndk" | tr '\n' ' ')" "$NDK_VERSION"
+          else
+            printf '::warning title=ndk::%s (missing %s)\n' "$(ls "$SDK/ndk" 2>&1 | tr '\n' ' ')" "$NDK_VERSION"
+          fi
       - name: Install zip (Git Bash ships unzip but no zip; build-apk.sh packs the APK with it)
         shell: bash
         run: choco install zip -y --no-progress
