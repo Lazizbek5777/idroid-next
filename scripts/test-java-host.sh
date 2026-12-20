@@ -137,18 +137,26 @@ case "${IDROID_ON_WINDOWS:-0}" in
   1) CP_SEP=';'; ANDROID_JAR_W="$(idroid_winpath "$ANDROID_JAR")" ;;
   *) CP_SEP=':'; ANDROID_JAR_W="$ANDROID_JAR" ;;
 esac
-if [ "$PRIV_ORDER" = jar-first ]; then
-  PRIV_CP="${ANDROID_JAR_W}${CP_SEP}build/host/hidden-classes${CP_SEP}build/host/java-classes"
-else
-  PRIV_CP="build/host/hidden-classes${CP_SEP}${ANDROID_JAR_W}${CP_SEP}build/host/java-classes"
-fi
-for rj in app/libs/runtime/*.jar; do PRIV_CP="$PRIV_CP${CP_SEP}$rj"; done
+PRIV_SRC="app/src/dev/idroid/panel/PrivilegeBinderProvider.java app/src/dev/idroid/panel/PrivilegeRootServer.java app/src/dev/idroid/panel/HostPrivilege.java tests/android/HostPrivilegeTest.java"
+priv_cp() {
+  if [ "$1" = jar-first ]; then
+    PRIV_CP="${ANDROID_JAR_W}${CP_SEP}build/host/hidden-classes${CP_SEP}build/host/java-classes"
+  else
+    PRIV_CP="build/host/hidden-classes${CP_SEP}${ANDROID_JAR_W}${CP_SEP}build/host/java-classes"
+  fi
+  for rj in app/libs/runtime/*.jar; do PRIV_CP="$PRIV_CP${CP_SEP}$rj"; done
+}
 echo "test-java-host: app classpath order: $PRIV_ORDER"
-javac --release 8 -encoding UTF-8 -Xlint:-options -cp "$PRIV_CP" -d build/host/java-classes \
-  app/src/dev/idroid/panel/PrivilegeBinderProvider.java \
-  app/src/dev/idroid/panel/PrivilegeRootServer.java \
-  app/src/dev/idroid/panel/HostPrivilege.java \
-  tests/android/HostPrivilegeTest.java
+priv_cp "$PRIV_ORDER"
+if ! javac --release 8 -encoding UTF-8 -Xlint:-options -cp "$PRIV_CP" -d build/host/java-classes $PRIV_SRC > build/host/java-priv.log 2>&1; then
+  echo "test-java-host: app compile failed with order $PRIV_ORDER; trying the other order"
+  tr -d '\r' < build/host/java-priv.log | grep -m 3 'error:' | sed 's/^/test-java-host:   /'
+  if [ "$PRIV_ORDER" = jar-first ]; then PRIV_ORDER="stubs-first"; else PRIV_ORDER="jar-first"; fi
+  priv_cp "$PRIV_ORDER"
+  rm -rf build/host/java-classes && mkdir -p build/host/java-classes
+  javac --release 8 -encoding UTF-8 -Xlint:-options -cp "$PRIV_CP" -d build/host/java-classes $PRIV_SRC
+fi
+echo "test-java-host: app classpath order used: $PRIV_ORDER"
 # The JVM is not an MSYS program: on Windows it needs the C:/... form of every classpath
 # entry (the javac shim there rewrites the POSIX form itself). A ';' list of C:/... paths is
 # not an MSYS path list, so cygpath leaves it alone.
