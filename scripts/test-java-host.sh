@@ -84,10 +84,10 @@ echo "test-java-host: platform jar $ANDROID_JAR"
 # IContentProvider, ...), and a stub's @Override then fails against the jar's own class.
 # Probe: compile the stubs together; the .java files named in javac's errors are set
 # aside and the rest compiled again (a few rounds). The kept stubs stay on the classpath
-# of the app compile below (PrivilegeRootServer.java needs IActivityManager,
-# ContentProviderNative, ... even when the jar declares the class itself and the jar's
-# version lacks a method the app calls), so the kept set is the large one, not the
-# small one. The check is javac itself: no javap, no python, no jar reading.
+# of the app compile below. When the jar declares a class and the stub was set aside,
+# the app compile is retried with the jar first: javac then reads the jar's class, which
+# is the one that loads on the device.
+# The check is javac itself: no javap, no python, no jar reading.
 # build-apk.sh still compiles every stub for the device build.
 HIDDEN_OUT=build/host/hidden-classes
 rm -rf "$HIDDEN_OUT" && mkdir -p "$HIDDEN_OUT"
@@ -115,13 +115,35 @@ done
 if [ "$round" -ge 4 ] && [ -n "$HIDDEN_USE" ]; then
   echo "test-java-host: hidden-api stubs still failing after $round rounds; continuing with what compiled"
 fi
+# Classpath order of the app compile: stubs first (the original order) unless the jar
+# declares a class whose stub was set aside.
+PRIV_ORDER="stubs-first"
+if [ -n "$dropped" ]; then
+  declared=""
+  for b in $dropped; do
+    cls="$(sed -n 's/^package \(.*\);/\1/p' "$b" | head -1 | tr -d '\r').$(basename "$b" .java)"
+    if python -c 'import sys, zipfile
+with zipfile.ZipFile(sys.argv[1]) as z:
+    n = sys.argv[2].replace(".", "/") + ".class"
+    sys.exit(0 if any(i.endswith(n) for i in z.namelist()) else 1)' "$ANDROID_JAR" "$cls"; then
+      declared="$declared $(basename "$b" .java)"
+    fi
+  done
+  if [ -n "$declared" ]; then PRIV_ORDER="jar-first"; fi
+  echo "test-java-host: set-aside stubs declared by the jar:$declared (app compile: $PRIV_ORDER)"
+fi
 # Classpath separator: ':' on POSIX, ';' on Windows (the JVM there splits on ';' only).
 case "${IDROID_ON_WINDOWS:-0}" in
   1) CP_SEP=';'; ANDROID_JAR_W="$(idroid_winpath "$ANDROID_JAR")" ;;
   *) CP_SEP=':'; ANDROID_JAR_W="$ANDROID_JAR" ;;
 esac
-PRIV_CP="${ANDROID_JAR_W}${CP_SEP}build/host/hidden-classes${CP_SEP}build/host/java-classes"
+if [ "$PRIV_ORDER" = jar-first ]; then
+  PRIV_CP="${ANDROID_JAR_W}${CP_SEP}build/host/hidden-classes${CP_SEP}build/host/java-classes"
+else
+  PRIV_CP="build/host/hidden-classes${CP_SEP}${ANDROID_JAR_W}${CP_SEP}build/host/java-classes"
+fi
 for rj in app/libs/runtime/*.jar; do PRIV_CP="$PRIV_CP${CP_SEP}$rj"; done
+echo "test-java-host: app classpath order: $PRIV_ORDER"
 javac --release 8 -encoding UTF-8 -Xlint:-options -cp "$PRIV_CP" -d build/host/java-classes \
   app/src/dev/idroid/panel/PrivilegeBinderProvider.java \
   app/src/dev/idroid/panel/PrivilegeRootServer.java \
@@ -132,8 +154,12 @@ javac --release 8 -encoding UTF-8 -Xlint:-options -cp "$PRIV_CP" -d build/host/j
 # not an MSYS path list, so cygpath leaves it alone.
 PRIV_CP_JVM="$PRIV_CP"
 if [ "${IDROID_ON_WINDOWS:-0}" = 1 ]; then
-  PRIV_CP_JVM="$ANDROID_JAR_W"
-  for c in build/host/hidden-classes build/host/java-classes app/libs/runtime/*.jar; do
+  if [ "$PRIV_ORDER" = jar-first ]; then
+    PRIV_CP_JVM="$ANDROID_JAR_W;$(idroid_winpath build/host/hidden-classes)"
+  else
+    PRIV_CP_JVM="$(idroid_winpath build/host/hidden-classes);$ANDROID_JAR_W"
+  fi
+  for c in build/host/java-classes app/libs/runtime/*.jar; do
     PRIV_CP_JVM="$PRIV_CP_JVM;$(idroid_winpath "$c")"
   done
 fi
