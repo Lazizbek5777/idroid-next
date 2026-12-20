@@ -205,7 +205,16 @@ jobs:
           printf '::warning title=apk-tools::BT=%s keytool=%s zip=%s\n' "$(ls "$ANDROID_HOME/build-tools" | tr '\n' ' ')" "$(command -v keytool || echo none)" "$(command -v zip || echo none)"
           exit $rc
       - name: benchmark (host gate)
-        run: sh scripts/benchmark.sh --host
+        run: |
+          mkdir -p build
+          set +e
+          sh scripts/benchmark.sh --host > build-bench.log 2>&1
+          rc=$?
+          cat build-bench.log
+          tr -d '\r\000' < build-bench.log | tail -8 > build-bench-tail.txt
+          printf '::warning title=bench-rc::rc=%s python=%s\n' "$rc" "$(command -v python || echo none)"
+          printf '::warning title=bench-tail::%s\n' "$(tr '\n' '|' < build-bench-tail.txt)"
+          exit $rc
       - name: Logs on failure
         if: failure()
         uses: actions/upload-artifact@v7
@@ -215,5 +224,6 @@ jobs:
             build/logs/
             build-java.log
             build-package.log
+            build-bench.log
             audit-win.log
           if-no-files-found: ignore
