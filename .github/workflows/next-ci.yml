@@ -146,6 +146,13 @@ jobs:
           tail -5 build-java.log
           ann() { printf '::%s title=%s::%s\n' "$1" "$2" "$3"; }
           ann warning java-rc "rc=$rc ANDROID_HOME=$ANDROID_HOME"
+          ann warning java-javac "$(javac -version 2>&1 | head -1) $(which javac 2>/dev/null)"
+          jar="$ANDROID_HOME/platforms/android-37.0/android.jar"
+          if [ -f "$jar" ]; then
+            ann warning java-jar "$(ls -l "$jar" | awk '{print $5}') bytes, $(sha256sum "$jar" | cut -c1-12)"
+          else
+            ann warning java-jar "missing $jar"
+          fi
           ann warning java-platforms "$(ls "$ANDROID_HOME/platforms" 2>&1 | tr '\n' ' ')"
           tr -d '\r' < build-java.log | grep -n 'test-java-host:' | tail -12 | while IFS= read -r l; do ann warning java-line "$l"; done
           tr -d '\r' < build-java.log | grep -n -m 6 -E 'error|Exception|cannot find' | while IFS= read -r l; do ann warning java-err "$l"; done
