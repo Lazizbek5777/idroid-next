@@ -82,25 +82,29 @@ echo "test-java-host: platform jar $ANDROID_JAR"
 # calls, which the public platform jar does not declare. javac resolves every name in the
 # jar first, including the hidden classes a newer jar declares itself (ContentProviderHolder,
 # IContentProvider, ...), and a stub's @Override then fails against the jar's own class.
-# So the stubs are compiled together, and the ones that failed (their .java paths are in
-# javac's errors) are dropped and the rest compiled again, up to a few rounds. The check is
-# javac itself: no javap, no python, no jar reading. build-apk.sh still compiles every stub
-# for the device build.
+# Probe: compile the stubs together; the .java files named in javac's errors are set
+# aside and the rest compiled again (a few rounds). The kept stubs stay on the classpath
+# of the app compile below (PrivilegeRootServer.java needs IActivityManager,
+# ContentProviderNative, ... even when the jar declares the class itself and the jar's
+# version lacks a method the app calls), so the kept set is the large one, not the
+# small one. The check is javac itself: no javap, no python, no jar reading.
+# build-apk.sh still compiles every stub for the device build.
 HIDDEN_OUT=build/host/hidden-classes
 rm -rf "$HIDDEN_OUT" && mkdir -p "$HIDDEN_OUT"
 HIDDEN_USE="$(find app/hidden-api -name '*.java' | sort)"
+dropped=""
 round=0
 while [ -n "$HIDDEN_USE" ] && [ "$round" -lt 4 ]; do
   round=$((round + 1))
   if javac --release 8 -encoding UTF-8 -Xlint:-options -cp "$ANDROID_JAR" -d "$HIDDEN_OUT" $HIDDEN_USE > build/host/hidden-probe.log 2>&1; then
-    echo "test-java-host: hidden-api stubs compiled (${round} round(s))"
+    echo "test-java-host: hidden-api stubs compiled (${round} round(s), $(echo $HIDDEN_USE | wc -w | tr -d ' ') stub(s) kept)"
     break
   fi
   bad="$(tr -d '\r' < build/host/hidden-probe.log | sed -n 's/^\(.*\.java\):[0-9]*: error:.*/\1/p' | sort -u)"
   [ -n "$bad" ] || break
   for b in $bad; do
-    echo "test-java-host: hidden-api stub skipped (does not compile against the platform jar): $(basename "$b" .java)"
-    tr -d '\r' < build/host/hidden-probe.log | grep -m 1 "^$b:.*error:" | sed 's/^/test-java-host:   /'
+    echo "test-java-host: hidden-api stub set aside (does not compile against the platform jar): $(basename "$b" .java)"
+    dropped="$dropped $b"
   done
   next=""
   for f in $HIDDEN_USE; do
