@@ -404,8 +404,47 @@ public class GpuDriverTest {
         }
     }
 
+    /** A refused attempt is dropped from the next check of the same build; a new stamp asks again. */
+    private static void checkFailedProbeCache() {
+        Gpu.Attempt sysFull = new Gpu.Attempt(Gpu.Driver.SYSTEM, false, false, Gpu.Probe.YES);
+        Gpu.Attempt sysSmall = new Gpu.Attempt(Gpu.Driver.SYSTEM, true, false, Gpu.Probe.YES);
+        Gpu.Attempt sysAdapt = new Gpu.Attempt(Gpu.Driver.SYSTEM, true, true, Gpu.Probe.APPS);
+        Gpu.Attempt turnipFull = new Gpu.Attempt(Gpu.Driver.TURNIP, false, false, Gpu.Probe.YES);
+        Gpu.Attempt turnipSmall = new Gpu.Attempt(Gpu.Driver.TURNIP, true, false, Gpu.Probe.SERVICES);
+        if (!Gpu.failedKey(sysFull).equals("system  YES")
+                || !Gpu.failedKey(sysAdapt).equals("system adapt APPS")
+                || !Gpu.failedKey(turnipSmall).equals("turnip small SERVICES"))
+            throw new AssertionError("failed key " + Gpu.failedKey(sysFull) + " / " + Gpu.failedKey(sysAdapt));
+        List<String> saved = Gpu.formatFailed(Arrays.asList(Gpu.failedKey(sysFull), Gpu.failedKey(sysSmall)), "stamp1");
+        if (saved.size() != 3 || !saved.get(0).equals("stamp1")) throw new AssertionError("failed record " + saved);
+        // Same build: the refused full and small system attempts are not tried again; Turnip stays.
+        List<Gpu.Attempt> order = new java.util.ArrayList<>(Arrays.asList(sysFull, sysSmall, sysAdapt, turnipFull));
+        Gpu.dropFailed(order, saved, "stamp1");
+        if (!order.equals(Arrays.asList(sysAdapt, turnipFull))) throw new AssertionError("dropped " + order.size());
+        // Another stamp (app update or system build): everything is asked again.
+        order = new java.util.ArrayList<>(Arrays.asList(sysFull, sysSmall, sysAdapt, turnipFull));
+        Gpu.dropFailed(order, saved, "stamp2");
+        if (order.size() != 4) throw new AssertionError("stale stamp still dropped attempts");
+        // A different probe for the same driver and mode is not the same answer.
+        order = new java.util.ArrayList<>(Arrays.asList(
+                new Gpu.Attempt(Gpu.Driver.SYSTEM, false, false, Gpu.Probe.APPS), turnipFull));
+        Gpu.dropFailed(order, saved, "stamp1");
+        if (order.size() != 2) throw new AssertionError("APPS attempt dropped by a YES refusal");
+        // A malformed or empty record drops nothing.
+        for (List<String> bad : Arrays.<List<String>>asList(Arrays.asList("stamp1"), Arrays.asList(), Arrays.asList("", ""))) {
+            order = new java.util.ArrayList<>(Arrays.asList(sysFull, turnipFull));
+            Gpu.dropFailed(order, bad, "stamp1");
+            if (order.size() != 2) throw new AssertionError("malformed record dropped attempts");
+        }
+        // The key is the one a refused attempt would have been saved under.
+        Gpu.Attempt again = new Gpu.Attempt(Gpu.Driver.SYSTEM, false, false, Gpu.Probe.YES);
+        if (!saved.subList(1, saved.size()).contains(Gpu.failedKey(again)))
+            throw new AssertionError("recorded key does not match a rebuilt attempt");
+    }
+
     public static void main(String[] args) throws Exception {
         checkDriverPolicy();
+        checkFailedProbeCache();
         checkProbeMessages();
         checkAttempts();
         checkDriverOrder();

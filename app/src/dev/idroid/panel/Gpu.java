@@ -63,6 +63,8 @@ final class Gpu {
     private static final String SHIM = "libidroid_vulkan.so";
     /** Beside the root: the driver the last host that took a device had ("system", "turnip", "panvk"). */
     static final String DRIVER = "gpu-driver";
+    /** Refused attempts of the last check: one line each, dropped when the stamp changes. */
+    static final String FAILED = "gpu-probe-failed";
 
     enum Driver {
         SYSTEM("system", "the device's driver"),
@@ -368,11 +370,22 @@ final class Gpu {
         new File(dir, "tmp").mkdirs();
         log.delete();
         DriverPolicy policy = DriverPolicy.current(c, home);
+        String current = stamp(c);
         List<Attempt> order = attempts(c, home, policy);
+        List<String> known = new ArrayList<>();
+        List<String> failed = Kernel.lines(new File(home, FAILED));
+        boolean had = !failed.isEmpty() && current.equals(failed.get(0));
+        if (had) known.addAll(failed.subList(1, failed.size()));
+        List<String> refused = new ArrayList<>();
         boolean allRefused = !order.isEmpty();
         try {
             boolean timedOut = false;
             for (Attempt a : order) {
+                // Refused on this build before: the answer is known, the host is not started.
+                if (known.contains(failedKey(a))) {
+                    refused.add(failedKey(a));
+                    continue;
+                }
                 List<String> cmd = a.command(libs, host, policy.turnip);
                 String socket = newSocket(true);
                 Collections.addAll(cmd, "-v", socket);
@@ -383,17 +396,44 @@ final class Gpu {
                 boolean ended = end(p);
                 if (up) {
                     remember(c, home, a, !timedOut);
+                    saveFailed(home, current, refused);
                     return a.effectiveProbe(policy.device, policy.appsOnly, log, from);
                 }
                 if (!ended) return Probe.FAILED;
-                if (timedOut || !missingCapabilities(log, from)) allRefused = false;
+                if (timedOut || !missingCapabilities(log, from)) {
+                    allRefused = false;
+                } else {
+                    refused.add(failedKey(a));
+                }
             }
             Log.w(TAG, "GPU check failed (see " + log + ")");
+            // Refused answers are kept for this build only; a failure that is not one is not.
+            if (allRefused) saveFailed(home, current, refused);
         } catch (IOException | InterruptedException e) {
             Log.w(TAG, "the GPU's host did not start", e);
             return Probe.FAILED;
         }
+        // Every attempt was refused (now or on an earlier check of this build): REFUSED.
         return allRefused ? Probe.REFUSED : Probe.FAILED;
+    }
+
+    /** Keeps the refused attempts for this build; an empty list removes the file. */
+    private static void saveFailed(File home, String current, List<String> keys) {
+        if (home == null) return;
+        File f = new File(home, FAILED);
+        if (keys.isEmpty()) {
+            f.delete();
+            return;
+        }
+        List<String> unique = new ArrayList<>();
+        for (String k : keys) if (!unique.contains(k)) unique.add(k);
+        StringBuilder sb = new StringBuilder();
+        for (String line : formatFailed(unique, current)) sb.append(line).append('\n');
+        try (OutputStream out = new FileOutputStream(f)) {
+            out.write(sb.toString().getBytes(StandardCharsets.UTF_8));
+        } catch (IOException e) {
+            Log.w(TAG, "cannot record the refused GPU attempts", e);
+        }
     }
 
     private static final String FLOOR = "the device is below the runtime floor: it lacks";
@@ -445,9 +485,40 @@ final class Gpu {
     private static List<Attempt> attempts(Context c, File home, DriverPolicy policy) {
         boolean shim = new File(c.getApplicationInfo().nativeLibraryDir, SHIM).isFile();
         List<Attempt> order = attempts(policy.device, drivers(c, home, policy), shim, policy.appsOnly, cpuAllowed(c, home));
-        if (home != null)
-            promoteRemembered(order, Kernel.lines(new File(home, DRIVER)), stamp(c));
+        if (home != null) {
+            String current = stamp(c);
+            promoteRemembered(order, Kernel.lines(new File(home, DRIVER)), current);
+            dropFailed(order, Kernel.lines(new File(home, FAILED)), current);
+        }
         return order;
+    }
+
+    /** One refused attempt: driver, mode ("" / "small" / "adapt") and the probe it asked for. */
+    static String failedKey(Attempt a) {
+        return a.driver.id + " " + a.mode() + " " + a.probe.name();
+    }
+
+    /**
+     * Removes the attempts the last check found refused (probe log: the driver lacks what
+     * the runtime needs) on this package and system build. A driver that is not tried is
+     * one whose failure is already known; a fresh install or system update asks again.
+     */
+    static void dropFailed(List<Attempt> order, List<String> failed, String currentStamp) {
+        if (order.isEmpty() || failed.size() < 2 || !currentStamp.equals(failed.get(0))) return;
+        List<String> keys = new ArrayList<>();
+        for (int i = 1; i < failed.size(); i++) {
+            String line = failed.get(i);
+            if (!line.isEmpty() && !keys.contains(line)) keys.add(line);
+        }
+        order.removeIf(a -> keys.contains(failedKey(a)));
+    }
+
+    /** The file's content: the stamp, then the refused attempts. */
+    static List<String> formatFailed(List<String> keys, String stamp) {
+        List<String> out = new ArrayList<>();
+        out.add(stamp);
+        out.addAll(keys);
+        return out;
     }
 
     /** Without the attempts that leave iOS drawn on the CPU (a host for the wallpapers alone), unless allowed. */
