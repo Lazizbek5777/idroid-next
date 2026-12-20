@@ -68,24 +68,29 @@ for cls in SileoBootstrapTest PhoneDisplayTest PosterCacheTest MacDesktopTest Sc
     FAILED="$FAILED $cls"
   fi
 done
-# Platform jar: android-37.0 first (what build-apk.sh and ci-sdk.sh use). Newer API levels
-# (e.g. an android-37.1 canary on a runner) can carry android.app.ContentProviderHolder
-# themselves with a different signature, which clashes with the hidden-api stub.
+# Platform jar: android-37.0 first (what build-apk.sh and ci-sdk.sh use), android-37 as the
+# fallback, any installed platform last. On Windows the jar path is converted to C:/...:
+# the classpath holds it next to build/host/... entries and the JVM splits on ';' there.
 ANDROID_JAR=""
 for p in android-37.0 android-37; do
   if [ -f "$ANDROID_HOME/platforms/$p/android.jar" ]; then ANDROID_JAR="$ANDROID_HOME/platforms/$p/android.jar"; break; fi
 done
 [ -n "$ANDROID_JAR" ] || ANDROID_JAR="$(ls "$ANDROID_HOME"/platforms/android-*/android.jar | sort -V | tail -1)"
+[ -n "$ANDROID_JAR" ] || { echo "test-java-host: no android.jar under $ANDROID_HOME/platforms" >&2; exit 1; }
 echo "test-java-host: platform jar $ANDROID_JAR"
 mkdir -p build/host/hidden-classes
 HIDDEN_SRC="$(find app/hidden-api -name '*.java')"
 # The stubs only fill what the platform jar lacks: a class the jar already declares is
-# skipped (the jar's version wins in javac anyway and the stub's @Override can clash).
-HIDDEN_USE=""
+# skipped (the jar's version wins in javac anyway, and a stub's @Override can clash with it).
+# javap is next to javac; on Windows that is javac.exe beside the shim, so the jar path is
+# converted there (javap is a native program and does not take the MSYS form).
 JAVAP="$(dirname "$(command -v javac)")/javap"
+JAVAP_JAR="$ANDROID_JAR"
+[ "${IDROID_ON_WINDOWS:-0}" = 1 ] && [ -x "$JAVAP" ] && JAVAP_JAR="$(idroid_winpath "$ANDROID_JAR")"
+HIDDEN_USE=""
 for f in $HIDDEN_SRC; do
   cls="$(sed -n 's/^package \(.*\);/\1/p' "$f" | head -1).$(basename "$f" .java)"
-  if [ -x "$JAVAP" ] && "$JAVAP" -cp "$ANDROID_JAR" "$cls" >/dev/null 2>&1; then
+  if [ -x "$JAVAP" ] && "$JAVAP" -cp "$JAVAP_JAR" "$cls" >/dev/null 2>&1; then
     echo "test-java-host: hidden-api stub $cls skipped (declared by the platform jar)"
   else
     HIDDEN_USE="$HIDDEN_USE $f"
