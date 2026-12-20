@@ -33,13 +33,20 @@ APK=build/apk/idroid.apk
 [ -f "$APK" ] || { echo "package-apk.sh: build-apk.sh produced no $APK" >&2; exit 1; }
 ls -l "$APK"
 if [ "${1:-}" = --release-check ]; then
-  LIST="$(unzip -l "$APK")"
+  if command -v unzip >/dev/null 2>&1; then
+    LIST="$(unzip -l "$APK")"
+    has() { printf '%s\n' "$LIST" | grep -q " $1\$"; }
+  else
+    # Git Bash on a CI runner has no unzip on PATH: list the zip with python.
+    LIST="$(python -c 'import sys, zipfile; print("\n".join(zipfile.ZipFile(sys.argv[1]).namelist()))' "$APK")"
+    has() { printf '%s\n' "$LIST" | grep -qx "$1"; }
+  fi
   FAIL=0
   for need in classes.dex lib/arm64-v8a/libikernel.so lib/arm64-v8a/libfwprep.so lib/arm64-v8a/libidroidpanel.so; do
-    if printf '%s\n' "$LIST" | grep -q " $need\$"; then echo "  present $need"; else echo "  MISSING $need"; FAIL=1; fi
+    if has "$need"; then echo "  present $need"; else echo "  MISSING $need"; FAIL=1; fi
   done
   for opt in lib/arm64-v8a/libreims_vgpu.so lib/arm64-v8a/libgpuhost.so lib/arm64-v8a/libvulkan_freedreno.so; do
-    printf '%s\n' "$LIST" | grep -q " $opt\$" || echo "  warning: optional $opt absent (GPU stack needs Rust + macOS/iOS bundle)"
+    has "$opt" || echo "  warning: optional $opt absent (GPU stack needs Rust + macOS/iOS bundle)"
   done
   [ "$FAIL" = 0 ] || { echo "package-apk.sh: release check failed" >&2; exit 1; }
   echo "package-apk.sh: release check passed (required entries present)"
