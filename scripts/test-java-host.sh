@@ -78,31 +78,38 @@ done
 [ -n "$ANDROID_JAR" ] || ANDROID_JAR="$(ls "$ANDROID_HOME"/platforms/android-*/android.jar | sort -V | tail -1)"
 [ -n "$ANDROID_JAR" ] || { echo "test-java-host: no android.jar under $ANDROID_HOME/platforms" >&2; exit 1; }
 echo "test-java-host: platform jar $ANDROID_JAR"
-mkdir -p build/host/hidden-classes
-HIDDEN_SRC="$(find app/hidden-api -name '*.java')"
-# The stubs only fill what the platform jar lacks: a class the jar already declares is
-# skipped (the jar's version wins in javac anyway, and a stub's @Override can clash with it).
-# The jar is read as a zip by python, not with javap: on Windows javap sits beside the
-# javac shim (a shell script), not beside javac.exe, and python needs the C:/... form of
-# the path there. The same python runs the check on both hosts.
-ZIP_JAR="$ANDROID_JAR"
-[ "${IDROID_ON_WINDOWS:-0}" = 1 ] && ZIP_JAR="$(idroid_winpath "$ANDROID_JAR")"
-HIDDEN_USE=""
-for f in $HIDDEN_SRC; do
-  cls="$(sed -n 's/^package \(.*\);/\1/p' "$f" | head -1 | tr -d '\r').$(basename "$f" .java)"
-  # Any path ending in the class file: the name is unique inside a jar.
-  if python -c 'import sys, zipfile
-with zipfile.ZipFile(sys.argv[1]) as z:
-    n = sys.argv[2].replace(".", "/") + ".class"
-    sys.exit(0 if any(i.endswith(n) for i in z.namelist()) else 1)' "$ZIP_JAR" "$cls"; then
-    echo "test-java-host: hidden-api stub $cls skipped (declared by the platform jar)"
-  else
-    HIDDEN_USE="$HIDDEN_USE $f"
+# The hidden-api stubs are compile-only: they fill in the hidden Android classes the app
+# calls, which the public platform jar does not declare. javac resolves every name in the
+# jar first, including the hidden classes a newer jar declares itself (ContentProviderHolder,
+# IContentProvider, ...), and a stub's @Override then fails against the jar's own class.
+# So the stubs are compiled together, and the ones that failed (their .java paths are in
+# javac's errors) are dropped and the rest compiled again, up to a few rounds. The check is
+# javac itself: no javap, no python, no jar reading. build-apk.sh still compiles every stub
+# for the device build.
+HIDDEN_OUT=build/host/hidden-classes
+rm -rf "$HIDDEN_OUT" && mkdir -p "$HIDDEN_OUT"
+HIDDEN_USE="$(find app/hidden-api -name '*.java' | sort)"
+round=0
+while [ -n "$HIDDEN_USE" ] && [ "$round" -lt 4 ]; do
+  round=$((round + 1))
+  if javac --release 8 -encoding UTF-8 -Xlint:-options -cp "$ANDROID_JAR" -d "$HIDDEN_OUT" $HIDDEN_USE > build/host/hidden-probe.log 2>&1; then
+    echo "test-java-host: hidden-api stubs compiled (${round} round(s))"
+    break
   fi
+  bad="$(tr -d '\r' < build/host/hidden-probe.log | sed -n 's/^\(.*\.java\):[0-9]*: error:.*/\1/p' | sort -u)"
+  [ -n "$bad" ] || break
+  for b in $bad; do
+    echo "test-java-host: hidden-api stub skipped (does not compile against the platform jar): $(basename "$b" .java)"
+    tr -d '\r' < build/host/hidden-probe.log | grep -m 1 "^$b:.*error:" | sed 's/^/test-java-host:   /'
+  done
+  next=""
+  for f in $HIDDEN_USE; do
+    case " $bad " in *" $f "*) ;; *) next="$next $f" ;; esac
+  done
+  HIDDEN_USE="$next"
 done
-if [ -n "$HIDDEN_USE" ]; then
-  javac --release 8 -encoding UTF-8 -Xlint:-options -cp "$ANDROID_JAR" -d build/host/hidden-classes \
-    $HIDDEN_USE
+if [ "$round" -ge 4 ] && [ -n "$HIDDEN_USE" ]; then
+  echo "test-java-host: hidden-api stubs still failing after $round rounds; continuing with what compiled"
 fi
 # Classpath separator: ':' on POSIX, ';' on Windows (the JVM there splits on ';' only).
 case "${IDROID_ON_WINDOWS:-0}" in
