@@ -70,7 +70,7 @@ All in `scripts/`, POSIX `sh`, SPDX `GPL-3.0-or-later`, LF; they source
 | `package-apk.sh [--release-check]` | `scripts/build-apk.sh`; release check: required libs present, optional GPU libs warned | PASS, 10 674 344 B, 4 required entries |
 | `test-all.sh [--full]` | host suites (translations, gpu-perf, java, host-python, scripts-python, triage, fwprep-go in Docker); `--full` adds device suites when a device is attached | see §6 |
 | `benchmark.sh [--host|--compare …|--gaps …]` | host gate (`gpu/perf`, bench-compare); device compare/gaps | host gate OK (Windows note) |
-| `test-java-host.sh` | the CI "Java unit tests" job locally | 36/41 pass on Windows |
+| `test-java-host.sh` | the CI "Java unit tests" job locally (platform jar `android-37.0` first; hidden-api stubs the jar already declares are skipped) | 36/41 pass on Windows (5 POSIX-only classes); Linux CI: all 41 + `HostPrivilegeTest` pass |
 | `ci-sdk.sh` | idempotent SDK pieces for CI (NDK 29, platform 37.0, Windows build-tools) | no-op when present |
 | `install-device.sh [--start]` | adb install + arm64 check + phantom-process switches | requires device |
 | `collect-logs.sh [OUT]` | ikernel.log / gpu-host.log / logcat / getprop + `triage-log.sh` | offline mode OK |
@@ -101,8 +101,13 @@ suite PASS in Docker, ikernel/fwprep/APK built and release-checked.
 
 Open (needs hardware/OS the audit machine lacks): Android device runs (tests/host C++,
 tests/guest, tests/abi, device-check, validate-run), GPU build (Rust) and bundle (macOS),
-`fwprep host` (C compiler), Windows CI job, a POSIX-host run of the Python suites to
-confirm the Windows failures are environment-only.
+`fwprep host` (C compiler).
+
+Closed since (Sprint 1): CI for the fork (`.github/workflows/next-ci.yml`: linux job green
+— the Windows-failing Python/Java suites pass on POSIX; windows job pins the 36/41 Java
+baseline and builds kernel + fwprep + APK), `fwprep verify -root` with Go tests,
+`Gpu.java` failed-probe cache with a `GpuDriverTest` case. Still open: a device for
+`validate-run.sh` / DEVICE_MATRIX / PERFORMANCE_PLAN baseline.
 
 ## 7. Phases 0–8 (summary; detail in ROADMAP.md)
 

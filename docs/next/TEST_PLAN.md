@@ -57,6 +57,20 @@ failure was traced to POSIX file modes, symlinks or `sh` stubs; see BUILD_MATRIX
 Linux/macOS runner the same suites are expected green; that expectation is unverified here
 and is the first thing Sprint 1 CI must measure.
 
+### 3.1 Linux CI result (Sprint 1, `.github/workflows/next-ci.yml`, job `linux`)
+
+Measured on `ubuntu-24.04` for `fd6b3a6` (run `50634900841`; same result on `5084e3c`,
+`9a6ca41`, `36b60a3`): job `linux` = **success** — `scripts/test-all.sh` (host suites),
+`scripts/build-all.sh` (ikernel arm64, fwprep arm64, APK release check) and
+`scripts/benchmark.sh --host`. So the suites the Windows job pins as XFAIL are green on a
+POSIX runner: the 5 Java classes (`SileoBootstrapTest`, `BundleAssetsTest`, `PosterCacheTest`,
+`IpaPayloadTest`, `IosFileTreeTest`), the Python `tests/host` and `scripts` failures, and
+`HostPrivilegeTest` with the `:` classpath. The job log is private on a fork; the green
+check is the evidence.
+
+The Windows job is still red at `Java host tests` (see BUILD_MATRIX §5.1) — a runner-SDK
+problem, not a suite result.
+
 ## 4. Known gaps (from AUDIT_REPORT §7 and this run)
 
 1. No Windows CI runner upstream (`.github/workflows/` has none): the Windows path is proven

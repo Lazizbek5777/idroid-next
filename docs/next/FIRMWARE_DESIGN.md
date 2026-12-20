@@ -41,6 +41,26 @@ After install, on the device or on the host:
 - `fwprep locale -root DIR -locale L …` — Android language, region, clock format, appearance.
 - `fwprep wifi`, `fwprep sileo`, `fwprep camera`, `fwprep dns`-related helpers — device
   services that need host-side state.
+- `fwprep verify -root DIR [--json]` (Next layer, `verify.go`) — read-only self-test of an
+  installed root: prints `ok`/`FAIL` per check and a verdict line, exits 1 if any check
+  failed. The root kind (phone / iPad / watch / mac / unknown) comes from the root itself
+  (`SystemVersion.plist`, `DeviceTree` model). Seven checks:
+
+  | Check | Passes when |
+  | --- | --- |
+  | `system-version` | `System/Library/CoreServices/SystemVersion.plist` parses (ProductName, Version, BuildVersion) |
+  | `volume-markers` | `.system-volume` exists; `private/var/.data-volume` may be absent (the app keeps the data volume), reported as such |
+  | `device-identity` | `private/var/db/idroid/device-identity` parses (`loadDeviceIdentity`) |
+  | `registry` | `System/Library/Caches/idroid/registry.bin` reads (`readRegistry`) and `registry.version` equals the stamp of the kept `DeviceTree` (or the kind's default) |
+  | `device-tree` | kept `DeviceTree` parses; missing is allowed for a phone only |
+  | `shared-cache` | `dyld_shared_cache_arm64e*` found in the phone/iPad cryptex dir, the watch dir or the mac dir (≥ 1 file) |
+  | `cache-patches` | `System/Library/Caches/idroid/cache-patches.version` equals `phone-10` / watch `2` / `mac-5` |
+
+  `--json` prints `{root, kind, checks:[{name, ok, detail}], ok}` for the app or a script.
+  Tests: `tools/fwprep/verify_test.go` — complete phone root (text + JSON), app root without
+  the data marker, interrupted install (2 checks fail: markers, identity), stale registry
+  stamp, cache patch versions (old / missing / no cache), watch root, empty root, CLI
+  output for text and `--json`.
 
 ## 3. Image formats and limits (frozen)
 
@@ -75,7 +95,7 @@ half-applied list.
 | Item | Why | Risk |
 | --- | --- | --- |
 | Firmware profile table keyed by device model + build, validated against `Device.java` | adding devices without editing Go | low — data only |
-| `fwprep` self-test mode (`fwprep verify -root DIR`) checking markers, registry version, cache patch version | catch half-installed roots before boot | low |
+| ~~`fwprep` self-test mode (`fwprep verify -root DIR`)~~ **done** (Sprint 1, `verify.go`: markers, identity, registry stamp, device tree, shared cache, cache patch version; 8 tests) | catch half-installed roots before boot | low |
 | Second cache patch list for Snapdragon devices only if a patch is Adreno-specific | performance, not correctness | medium — must stay versioned |
 | Host build of `fwprep` on Windows | not supported (no C compiler for cgo); documented as container-only | out of scope |
 
@@ -85,7 +105,11 @@ markers, `step`/`progress`/`error` stdout lines and the `fwprep` CLI stay as the
 ## 7. Verification (Sprint 0)
 
 - `tools/fwprep` Go suite: PASS in Linux container (BUILD_MATRIX.md §6) — `vet`, `test ./...`,
-  `go-apfs` reader tests.
+  `go-apfs` reader tests. After `verify` was added (2026-12-20, commit `fc7decc`):
+  `./with-apfs.sh vet ./... && ./with-apfs.sh test ./...` in the `golang:1.26` container →
+  `ok idroid/tools/fwprep 5.043s`, `ok idroid/tools/fwprep/aea 0.050s`; `gofmt -l` clean.
+- `fwprep verify -root` has not been run against a real installed root yet (needs a phone,
+  Sprint 1 backlog item 4); the synthetic roots in `verify_test.go` are its only evidence.
 - `scripts/build-firmware-tools.sh android`: PASS on Windows (8 363 024 B) and through the
   wrapper; `scripts/package-apk.sh --release-check` confirms `libfwprep.so` in the APK.
 - Not verified: a full install against a real IPSW (needs the ~11 GB iPhone14,7 IPSW and an

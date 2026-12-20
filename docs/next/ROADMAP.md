@@ -107,11 +107,32 @@ All must be true and evidenced in the release notes:
    `benchmark.sh --host`; job `windows` (windows-latest, Git Bash) → SDK packages,
    `audit.sh`, `setup-dev.sh`, `test-java-host.sh` (36/41 pin), `build-android.sh`,
    `build-firmware-tools.sh android`, `package-apk.sh --release-check`, `benchmark.sh --host`.
-   First real run pending (push).
-2. Fix the POSIX-only assumptions in the Windows-failing Java tests (if trivial) or pin
-   them as expected-on-Windows (done: `test-all.sh` XFAIL, `next-ci.yml` JAVA_XFAIL_CLASSES);
-   record the Linux numbers in BUILD_MATRIX §5 (needs the linux job run).
-3. `fwprep verify -root` + tests (Go, host-side).
-4. `scripts/validate-run.sh` dry-run against a phone; fill DEVICE_MATRIX §3 with measured
-   rows; first PERFORMANCE_PLAN §4 baseline.
-5. `Gpu.java` failed-probe cache + unit test in `tests/android`.
+   `linux` green on `41d2f83`/`a5b54ea`/`36b60a3`. `windows` still fails at `Java host tests`
+   on the runner: its `ANDROID_HOME` is `C://Android//android-sdk` with canary platforms
+   (android-37.1, -37.2, -38.0-beta1) next to `android-37.0`; `javac` there fails on
+   `app/hidden-api/android/app/ContentProviderHolder.java:21` (`@Override` against a class the
+   platform jar declares itself). Fixes so far: platform jar pinned to `android-37.0`
+   (`36b60a3`), hidden-api stubs the jar declares are skipped — the probe reads the jar as
+   a zip with python because `javap` is not beside the `javac` shim on the runner
+   (`9a6ca41`); diagnostics go out as `::warning::` annotations (`51f16e5`). Run
+   `50634900841` (`fd6b3a6`): the javac-driven probe dropped all 7 stubs and the app
+   compile failed on the runner jar (`cannot find symbol: Binder`), so the probe must
+   keep the stubs for the app compile. OPEN.
+2. DONE for the Linux side (2026-12-20): the Windows-failing Java tests stay pinned
+   (`test-all.sh` XFAIL, `next-ci.yml` `JAVA_XFAIL_CLASSES`); the `linux` job of
+   `next-ci.yml` passed `test-all.sh` (host suites), `build-all.sh` and `benchmark.sh
+   --host` on `ubuntu-24.04` (run `50634900841` on `fd6b3a6`, same on `5084e3c`/`9a6ca41`)
+   — the 5 Java classes and the Python failures are Windows semantics only. Recorded in
+   BUILD_MATRIX §5.1 and TEST_PLAN §3.1.
+3. DONE (2026-12-20, `fc7decc`): `fwprep verify -root DIR [--json]` (`tools/fwprep/verify.go`,
+   `verify_test.go`): 7 checks (system-version, volume-markers, device-identity, registry
+   stamp, device-tree, shared-cache, cache-patches), kind detection phone/iPad/watch/mac,
+   exit 1 on failure. Go suite in the `golang:1.26` container: `vet` clean, `test ./...`
+   PASS (`ok idroid/tools/fwprep 5.043s`, `aea 0.050s`). Not yet run on a real root.
+4. OPEN — needs a phone: `scripts/validate-run.sh` dry-run against a device; DEVICE_MATRIX
+   §3 rows; first PERFORMANCE_PLAN §4 baseline.
+5. DONE (2026-12-20, `5760014`): `Gpu.java` failed-probe cache (`gpu-probe-failed` beside
+   the root: stamp + `driver mode PROBE` lines of refused attempts; skipped on the next
+   check of the same build, asked again after a new stamp, dropped on success) + unit test
+   `checkFailedProbeCache` in `tests/android/GpuDriverTest.java` (run locally against the
+   real `Gpu.java` with stubs for `Kernel`/`PosterCache`/etc.: PASS).

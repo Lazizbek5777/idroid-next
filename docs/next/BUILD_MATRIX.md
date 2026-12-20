@@ -78,6 +78,25 @@ Build times observed (wall clock, warm Go module cache for the second run): `ike
 | Go `tools/fwprep` | `./with-apfs.sh vet/test ./...` | **PASS** in Linux container — see §6 |
 | Device suites (`tests/guest`, `tests/host` C++, `tests/abi`) | `scripts/test-guest.sh`, `scripts/test-host.sh` | **not run** — no Android device attached, no macOS for ABI records |
 
+### 5.1 Linux CI baseline (Sprint 1)
+
+`.github/workflows/next-ci.yml`, job `linux` (`ubuntu-24.04`), measured 2026-12-20 on
+`fd6b3a6` (run `50634900841`; identical on `5084e3c`, `9a6ca41`, `36b60a3`): **success** —
+`scripts/test-all.sh` (host suites: translations, `gpu/perf`, Python `tests/host` and
+`scripts`, Java host incl. `HostPrivilegeTest`, `triagelogtest.sh`), `scripts/build-all.sh`
+and `scripts/benchmark.sh --host`. Every suite that is XFAIL on Windows is green here, so
+the Windows failures in the table above are Windows semantics only.
+
+Windows job (`windows-latest`, Git Bash): `audit.sh`, `setup-dev.sh`, `Java host tests`
+(36/41 pin), `build ikernel`, `build fwprep (Android arm64)`, `package APK`,
+`benchmark.sh --host`. Status on `fd6b3a6`: red at `Java host tests` — the runner's
+`ANDROID_HOME` (`C:/Android/android-sdk`) carries canary platforms and its `android-37.0`
+jar declares the hidden classes the compile-only stubs replace, so every stub is dropped
+and `PrivilegeRootServer.java` fails to compile (`cannot find symbol: Binder`,
+`ContentProviderHolder`). The job's log is private on a fork; its diagnostics are the
+`::warning::` annotations of the run. Fix is pending (the probe must keep the stubs for
+the app compile even when the jar declares the class).
+
 ## 6. Linux container results
 
 Docker (`golang:1.26`, linux/x86_64, Debian trixie userland) was used for the Go test suite
