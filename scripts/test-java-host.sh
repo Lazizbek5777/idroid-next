@@ -77,34 +77,38 @@ for p in android-37.0 android-37; do
 done
 [ -n "$ANDROID_JAR" ] || ANDROID_JAR="$(ls "$ANDROID_HOME"/platforms/android-*/android.jar | sort -V | tail -1)"
 [ -n "$ANDROID_JAR" ] || { echo "test-java-host: no android.jar under $ANDROID_HOME/platforms" >&2; exit 1; }
-echo "test-java-host: platform jar $ANDROID_JAR"
+# Classpath separator: ':' on POSIX, ';' on Windows (the JVM there splits on ';' only).
+# On Windows every jar path handed to javac/java is the C:/... form: the real javac.exe
+# and java.exe do not read MSYS /c/... paths, and the CI runner has no javac shim (the
+# shim lives in the developer's .tools/bin, not in the repository).
+case "${IDROID_ON_WINDOWS:-0}" in
+  1) CP_SEP=';'; ANDROID_JAR_W="$(idroid_winpath "$ANDROID_JAR")" ;;
+  *) CP_SEP=':'; ANDROID_JAR_W="$ANDROID_JAR" ;;
+esac
+echo "test-java-host: platform jar $ANDROID_JAR_W"
 # The hidden-api stubs are compile-only: they fill in the hidden Android classes the app
-# calls, which the public platform jar does not declare. javac resolves every name in the
-# jar first, including the hidden classes a newer jar declares itself (ContentProviderHolder,
-# IContentProvider, ...), and a stub's @Override then fails against the jar's own class.
-# Probe: compile the stubs together; the .java files named in javac's errors are set
-# aside and the rest compiled again (a few rounds). The kept stubs stay on the classpath
-# of the app compile below. When the jar declares a class and the stub was set aside,
-# the app compile is retried with the jar first: javac then reads the jar's class, which
-# is the one that loads on the device.
-# The check is javac itself: no javap, no python, no jar reading.
-# build-apk.sh still compiles every stub for the device build.
+# calls, which the public platform jar does not declare. A newer platform jar may declare
+# some of them itself (ContentProviderHolder, IContentProvider, ...); a stub's @Override
+# then fails against the jar's own class. So the stubs are compiled together and the
+# .java files named in javac's errors are set aside, up to a few rounds. The kept stubs
+# stay on the classpath of the app compile below. build-apk.sh still compiles every stub
+# for the device build.
 HIDDEN_OUT=build/host/hidden-classes
 rm -rf "$HIDDEN_OUT" && mkdir -p "$HIDDEN_OUT"
 HIDDEN_USE="$(find app/hidden-api -name '*.java' | sort)"
-dropped=""
 round=0
 while [ -n "$HIDDEN_USE" ] && [ "$round" -lt 4 ]; do
   round=$((round + 1))
-  if javac --release 8 -encoding UTF-8 -Xlint:-options -cp "$ANDROID_JAR" -d "$HIDDEN_OUT" $HIDDEN_USE > build/host/hidden-probe.log 2>&1; then
+  if javac --release 8 -encoding UTF-8 -Xlint:-options -cp "$ANDROID_JAR_W" -d "$HIDDEN_OUT" $HIDDEN_USE > build/host/hidden-probe.log 2>&1; then
     echo "test-java-host: hidden-api stubs compiled (${round} round(s), $(echo $HIDDEN_USE | wc -w | tr -d ' ') stub(s) kept)"
     break
   fi
-  bad="$(tr -d '\r' < build/host/hidden-probe.log | sed -n 's/^\(.*\.java\):[0-9]*: error:.*/\1/p' | sort -u)"
+  # javac on Windows names the file as app\hidden-api\...; normalise to / to match the
+  # find output (the path goes through the shell as a plain string either way).
+  bad="$(tr -d '\r' < build/host/hidden-probe.log | sed -n 's/^\(.*\.java\):[0-9]*: error:.*/\1/p' | tr '\\' '/' | sort -u)"
   [ -n "$bad" ] || break
   for b in $bad; do
     echo "test-java-host: hidden-api stub set aside (does not compile against the platform jar): $(basename "$b" .java)"
-    dropped="$dropped $b"
   done
   next=""
   for f in $HIDDEN_USE; do
@@ -115,28 +119,6 @@ done
 if [ "$round" -ge 4 ] && [ -n "$HIDDEN_USE" ]; then
   echo "test-java-host: hidden-api stubs still failing after $round rounds; continuing with what compiled"
 fi
-# Classpath order of the app compile: stubs first (the original order) unless the jar
-# declares a class whose stub was set aside.
-PRIV_ORDER="stubs-first"
-if [ -n "$dropped" ]; then
-  declared=""
-  for b in $dropped; do
-    cls="$(sed -n 's/^package \(.*\);/\1/p' "$b" | head -1 | tr -d '\r').$(basename "$b" .java)"
-    if python -c 'import sys, zipfile
-with zipfile.ZipFile(sys.argv[1]) as z:
-    n = sys.argv[2].replace(".", "/") + ".class"
-    sys.exit(0 if any(i.endswith(n) for i in z.namelist()) else 1)' "$ANDROID_JAR" "$cls"; then
-      declared="$declared $(basename "$b" .java)"
-    fi
-  done
-  if [ -n "$declared" ]; then PRIV_ORDER="jar-first"; fi
-  echo "test-java-host: set-aside stubs declared by the jar:$declared (app compile: $PRIV_ORDER)"
-fi
-# Classpath separator: ':' on POSIX, ';' on Windows (the JVM there splits on ';' only).
-case "${IDROID_ON_WINDOWS:-0}" in
-  1) CP_SEP=';'; ANDROID_JAR_W="$(idroid_winpath "$ANDROID_JAR")" ;;
-  *) CP_SEP=':'; ANDROID_JAR_W="$ANDROID_JAR" ;;
-esac
 PRIV_SRC="app/src/dev/idroid/panel/PrivilegeBinderProvider.java app/src/dev/idroid/panel/PrivilegeRootServer.java app/src/dev/idroid/panel/HostPrivilege.java tests/android/HostPrivilegeTest.java"
 priv_cp() {
   if [ "$1" = jar-first ]; then
@@ -146,17 +128,19 @@ priv_cp() {
   fi
   for rj in app/libs/runtime/*.jar; do PRIV_CP="$PRIV_CP${CP_SEP}$rj"; done
 }
-echo "test-java-host: app classpath order: $PRIV_ORDER"
+# Stubs first (what the app compile expects); the jar first only if that fails (a jar that
+# declares a class whose stub was set aside wins the lookup).
+PRIV_ORDER="stubs-first"
 priv_cp "$PRIV_ORDER"
 if ! javac --release 8 -encoding UTF-8 -Xlint:-options -cp "$PRIV_CP" -d build/host/java-classes $PRIV_SRC > build/host/java-priv.log 2>&1; then
-  echo "test-java-host: app compile failed with order $PRIV_ORDER; trying the other order"
+  echo "test-java-host: app compile failed with $PRIV_ORDER; trying jar-first"
   tr -d '\r' < build/host/java-priv.log | grep -m 3 'error:' | sed 's/^/test-java-host:   /'
-  if [ "$PRIV_ORDER" = jar-first ]; then PRIV_ORDER="stubs-first"; else PRIV_ORDER="jar-first"; fi
+  PRIV_ORDER="jar-first"
   priv_cp "$PRIV_ORDER"
   rm -rf build/host/java-classes && mkdir -p build/host/java-classes
   javac --release 8 -encoding UTF-8 -Xlint:-options -cp "$PRIV_CP" -d build/host/java-classes $PRIV_SRC
 fi
-echo "test-java-host: app classpath order used: $PRIV_ORDER"
+echo "test-java-host: app classpath order: $PRIV_ORDER"
 # The JVM is not an MSYS program: on Windows it needs the C:/... form of every classpath
 # entry (the javac shim there rewrites the POSIX form itself). A ';' list of C:/... paths is
 # not an MSYS path list, so cygpath leaves it alone.
