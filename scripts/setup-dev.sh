@@ -94,4 +94,6 @@ if [ "$MODE" = --install ] && [ "$IDROID_ON_WINDOWS" = 0 ]; then
 fi
 
 echo "setup-dev: $MISSING item(s) missing — see docs/next/BUILD_MATRIX.md for per-OS instructions" >&2
+# IDROID_SETUP_INFO=1 (CI: the job has its own gates per step) reports without failing.
+[ "${IDROID_SETUP_INFO:-0}" = 1 ] && exit 0
 exit 1

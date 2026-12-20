@@ -12,7 +12,9 @@ JSON=0
 [ "${1:-}" = "--json" ] && JSON=1
 
 have() { command -v "$1" >/dev/null 2>&1 && echo yes || echo no; }
-first_line() { "$@" 2>&1 | head -1 | tr -d '\r'; }
+# Not `"$@" | head -1`: under pipefail a tool that is killed by SIGPIPE (head closing the pipe
+# after one line of `cmake --version` or `go version`) makes the pipeline fail and set -e exits.
+first_line() { _l="$("$@" 2>&1)" || true; printf '%s\n' "$_l" | head -1 | tr -d '\r'; }
 
 GO="$(command -v go 2>/dev/null || true)"
 CMAKE="$(command -v cmake 2>/dev/null || true)"
@@ -107,6 +109,8 @@ MISSING=""
 if [ -n "$MISSING" ]; then
   echo "  NOT READY — missing:$MISSING"
   echo "  Run scripts/setup-dev.sh, or on Windows source scripts/next-win-env.sh (see docs/next/BUILD_MATRIX.md)."
+  # IDROID_AUDIT_INFO=1 (CI: the job goes on to its own gates) prints the verdict, exits 0.
+  [ "${IDROID_AUDIT_INFO:-0}" = 1 ] && exit 0
   exit 1
 fi
 echo "  READY for kernel + fwprep + APK builds"

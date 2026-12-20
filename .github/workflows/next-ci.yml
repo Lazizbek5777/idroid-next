@@ -64,6 +64,10 @@ jobs:
           scripts/ci-sdk.sh | tee -a "$GITHUB_ENV"
           scripts/setup-dev.sh
       - name: audit
+        # Informational: the gates are test-all, build-all and benchmark below. Also lets a
+        # known gap (e.g. adb absent on a runner) show up without hiding the suite results.
+        env:
+          IDROID_AUDIT_INFO: '1'
         run: scripts/audit.sh
       - name: test-all (host suites)
         run: scripts/test-all.sh
@@ -109,25 +113,26 @@ jobs:
           done
           ls "$SDK/platforms" "$SDK/ndk"
       - name: audit
-        # Traced into a log file and echoed into the job summary: the job log of a fork is
-        # only downloadable with admin rights, the summary is readable.
+        # Informational (see the linux job): the Windows gates are setup-dev, the Java tests,
+        # the kernel/fwprep/APK builds and the benchmark below. The output is kept in a log
+        # (artifact on failure) and echoed into the job summary: a fork's job log needs admin
+        # rights to download.
+        env:
+          IDROID_AUDIT_INFO: '1'
         run: |
-          set +e
-          bash -x scripts/audit.sh > audit-win.log 2>&1
-          rc=$?
+          sh scripts/audit.sh > audit-win.log 2>&1
           cat audit-win.log
           {
             echo '```'
-            echo "audit rc=$rc"
-            echo "PATH=$PATH"
             echo "ANDROID_HOME=$ANDROID_HOME"
             echo "ANDROID_NDK=$ANDROID_NDK"
-            type -a go cmake ninja javac zip unzip adb 2>&1
+            type -a go cmake ninja javac zip unzip adb 2>&1 || true
             cat audit-win.log
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-          exit $rc
       - name: setup-dev (check)
+        env:
+          IDROID_SETUP_INFO: '1'
         run: sh scripts/setup-dev.sh
       - name: Java host tests
         run: |
@@ -159,4 +164,5 @@ jobs:
           path: |
             build/logs/
             build-java.log
+            audit-win.log
           if-no-files-found: ignore
