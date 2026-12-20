@@ -138,9 +138,20 @@ jobs:
         run: |
           mkdir -p build
           set +e
+          # The step summary carries the diagnostics: a fork's job log needs admin rights.
           sh scripts/test-java-host.sh > build-java.log 2>&1
           rc=$?
           tail -5 build-java.log
+          {
+            echo '### java host tests'
+            echo '```'
+            echo "rc=$rc"
+            echo "ANDROID_HOME=$ANDROID_HOME"
+            ls "$ANDROID_HOME/platforms" 2>&1 || true
+            grep -n "test-java-host:" build-java.log | tail -20 || true
+            head -40 build-java.log || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
           if [ $rc = 0 ]; then echo "java host tests: all passed"; exit 0; fi
           last="$(tr -d '\r' < build-java.log | grep '^test-java-host: failed:' | tail -1)"
           if [ "$last" = "test-java-host: failed: $JAVA_XFAIL_CLASSES" ]; then
