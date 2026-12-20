@@ -146,6 +146,7 @@ jobs:
           tail -5 build-java.log
           ann() { printf '::%s title=%s::%s\n' "$1" "$2" "$3"; }
           ann warning java-rc "rc=$rc ANDROID_HOME=$ANDROID_HOME"
+          ann warning java-script "$(tr -d '\r' < build-java.log | grep -c 'app classpath order') $(tr -d '\r' < scripts/test-java-host.sh | grep -c 'priv_cp') $(head -1 scripts/test-java-host.sh)"
           ann warning java-javac "$(javac -version 2>&1 | head -1) $(which javac 2>/dev/null)"
           jar="$ANDROID_HOME/platforms/android-37.0/android.jar"
           if [ -f "$jar" ]; then
