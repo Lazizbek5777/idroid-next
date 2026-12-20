@@ -138,20 +138,18 @@ jobs:
         run: |
           mkdir -p build
           set +e
-          # The step summary carries the diagnostics: a fork's job log needs admin rights.
+          # A fork's job log needs admin rights, and the step summary of a failed job is not
+          # public either: the diagnostics go out as a ::warning:: annotation (readable via
+          # the check-runs API), a few short lines at a time.
           sh scripts/test-java-host.sh > build-java.log 2>&1
           rc=$?
           tail -5 build-java.log
-          {
-            echo '### java host tests'
-            echo '```'
-            echo "rc=$rc"
-            echo "ANDROID_HOME=$ANDROID_HOME"
-            ls "$ANDROID_HOME/platforms" 2>&1 || true
-            grep -n "test-java-host:" build-java.log | tail -20 || true
-            head -40 build-java.log || true
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+          ann() { printf '::%s title=%s::%s\n' "$1" "$2" "$3"; }
+          ann warning java-rc "rc=$rc ANDROID_HOME=$ANDROID_HOME"
+          ann warning java-platforms "$(ls "$ANDROID_HOME/platforms" 2>&1 | tr '\n' ' ')"
+          tr -d '\r' < build-java.log | grep -n 'test-java-host:' | tail -12 | while IFS= read -r l; do ann warning java-line "$l"; done
+          tr -d '\r' < build-java.log | grep -n -m 6 -E 'error|Exception|cannot find' | while IFS= read -r l; do ann warning java-err "$l"; done
+          ann warning java-head "$(tr -d '\r' < build-java.log | head -3 | tr '\n' ' | ')"
           if [ $rc = 0 ]; then echo "java host tests: all passed"; exit 0; fi
           last="$(tr -d '\r' < build-java.log | grep '^test-java-host: failed:' | tail -1)"
           if [ "$last" = "test-java-host: failed: $JAVA_XFAIL_CLASSES" ]; then
