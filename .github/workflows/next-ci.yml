@@ -164,6 +164,9 @@ jobs:
           tr -d '\r\000' < build-java.log | grep -a -E 'app classpath order|error:|FAIL HostPrivilege' | head -8 > build-java-diag.txt || true
           n=0
           while IFS= read -r l; do n=$((n + 1)); printf '::warning title=java-diag-%d::%s\n' "$n" "$l"; done < build-java-diag.txt
+          echo "diag lines: $(wc -l < build-java-diag.txt)"
+          tr -d '\r' < build-java.log | grep -n 'test-java-host:' | tail -40 | head -30 | while IFS= read -r l; do ann warning java-line "$l"; done
+          tr -d '\r' < build-java.log | grep -n -E 'FAIL|Exception|error' | tail -12 | while IFS= read -r l; do ann warning java-err "$l"; done
           if [ $rc = 0 ]; then echo "java host tests: all passed"; exit 0; fi
           last="$(tr -d '\r' < build-java.log | grep '^test-java-host: failed:' | tail -1)"
           if [ "$last" = "test-java-host: failed: $JAVA_XFAIL_CLASSES" ]; then
