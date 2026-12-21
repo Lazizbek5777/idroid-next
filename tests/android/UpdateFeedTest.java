@@ -14,8 +14,8 @@ public class UpdateFeedTest {
     public static void main(String[] args) throws Exception {
         String feed = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
                 + "<feed xmlns=\"http://www.w3c.org/2005/Atom\" xmlns:media=\"http://search.yahoo.com/mrss/\">\n"
-                + "  <link type=\"text/html\" rel=\"alternate\" href=\"https://github.com/tiann/iDroid\"/>\n"
-                + "  <link type=\"application/atom+xml\" rel=\"self\" href=\"https://github.com/tiann/iDroid/releases.atom\"/>\n"
+                + "  <link type=\"text/html\" rel=\"alternate\" href=\"https://github.com/Lazizbek5777/idroid-next\"/>\n"
+                + "  <link type=\"application/atom+xml\" rel=\"self\" href=\"https://github.com/Lazizbek5777/idroid-next/releases.atom\"/>\n"
                 + "  <title>Release notes from iDroid</title>\n  <updated>2026-12-16T09:54:22Z</updated>\n"
                 + "  <id>tag:github.com,2008:Repository/1489890511/iDroid</id>\n"
                 + entry(UpdateSite.BETA_TAG, "iDroid beta 0.9-86-gb8ea481", NOTES)

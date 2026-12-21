@@ -48,6 +48,30 @@ if [ "${1:-}" = --release-check ]; then
   for opt in lib/arm64-v8a/libreims_vgpu.so lib/arm64-v8a/libgpuhost.so lib/arm64-v8a/libvulkan_freedreno.so; do
     has "$opt" || echo "  warning: optional $opt absent (GPU stack needs Rust + macOS/iOS bundle)"
   done
+  # Identity gate: AppDroid must stay its own app, never the stock iDroid package
+  # (dev.idroid.panel): the applicationId is what makes Android install both side by side
+  # instead of offering to replace the other build.
+  SDK="${ANDROID_HOME:-$HOME/dev/env/android-sdk}"
+  BT="$(ls -d "$SDK"/build-tools/* 2>/dev/null | sort -V | tail -1)"
+  AAPT2="$BT/aapt2"
+  EXPECT_ID="${APP_ID:-dev.idroid.appdroid}"
+  if [ -n "$BT" ] && [ -x "$AAPT2" -o -f "$AAPT2" -o -f "$AAPT2.exe" ]; then
+    BADGING="$("$AAPT2" dump badging "$APK" 2>/dev/null || true)"
+    PKG="$(printf '%s\n' "$BADGING" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -1)"
+    LABEL="$(printf '%s\n' "$BADGING" | sed -n "s/^application-label:'\([^']*\)'.*/\1/p" | head -1)"
+    echo "  identity: package $PKG, label $LABEL"
+    if [ "$PKG" != "$EXPECT_ID" ]; then
+      echo "  WRONG package: expected $EXPECT_ID, got '$PKG'"; FAIL=1
+    fi
+    if [ "$PKG" = dev.idroid.panel ]; then
+      echo "  WRONG package: collides with the stock iDroid app (dev.idroid.panel)"; FAIL=1
+    fi
+    if [ "$LABEL" != AppDroid ]; then
+      echo "  WRONG label: expected AppDroid, got '$LABEL'"; FAIL=1
+    fi
+  else
+    echo "  warning: no aapt2 under $SDK/build-tools: identity not checked"
+  fi
   [ "$FAIL" = 0 ] || { echo "package-apk.sh: release check failed" >&2; exit 1; }
-  echo "package-apk.sh: release check passed (required entries present)"
+  echo "package-apk.sh: release check passed (required entries present, identity ok)"
 fi

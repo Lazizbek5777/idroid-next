@@ -11,7 +11,9 @@ import java.net.URISyntaxException;
  * on a JVM.
  */
 final class UpdateSite {
-    static final String REPO = "tiann/iDroid";
+    // AppDroid's own repository: updates are looked for here, never in the stock iDroid's
+    // releases (whose APK is a different app, dev.idroid.panel, and cannot install over this).
+    static final String REPO = "Lazizbek5777/idroid-next";
     static final String BETA_TAG = "beta";  // the pre-release apk.yml keeps at the latest beta build
     private static final String SITE = "https://github.com/" + REPO;
 
