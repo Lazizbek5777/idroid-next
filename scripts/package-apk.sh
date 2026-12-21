@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-# Sprint 0 unified build: the Android app into build/apk/idroid.apk (javac/d8/aapt2/apksigner,
+# Sprint 0 unified build: the Android app into build/apk/AppDroid.apk (javac/d8/aapt2/apksigner,
 # no Gradle). Needs build/android/ikernel and build/android/fwprep from the two build scripts.
 #   scripts/package-apk.sh [--release-check]
 # --release-check: after building, verify the APK carries the native libraries a runnable
@@ -29,7 +29,7 @@ if [ "$IDROID_ON_WINDOWS" = 1 ]; then
 else
   sh scripts/build-apk.sh
 fi
-APK=build/apk/idroid.apk
+APK=build/apk/AppDroid.apk
 [ -f "$APK" ] || { echo "package-apk.sh: build-apk.sh produced no $APK" >&2; exit 1; }
 ls -l "$APK"
 if [ "${1:-}" = --release-check ]; then

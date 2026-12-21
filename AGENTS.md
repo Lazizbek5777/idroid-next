@@ -100,7 +100,7 @@ scripts/build-audio.sh              # speaker driver -> build/guest-audio
 scripts/build-dns.sh                # DNS bridge for Network.framework -> build/guest-dns
 scripts/build-installer.sh          # IPA installer, Maps widget, share/Files, sensors -> build/guest-installer
 scripts/build-location.sh           # location daemon -> build/guest-location
-scripts/build-apk.sh                # Android APK -> build/apk/idroid.apk
+scripts/build-apk.sh                # Android APK -> build/apk/AppDroid.apk
 scripts/build-guest.sh              # tests/guest -> build/guest (needs iOS SDK)
 scripts/build-site.py               # idroid.run -> build/site (python3 -m http.server -d build/site)
 

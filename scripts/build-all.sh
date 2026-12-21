@@ -42,7 +42,7 @@ elif [ "${IDROID_SKIP_APK:-0}" != 1 ]; then
 fi
 echo
 echo "Summary:"
-for f in build/android/ikernel build/android/fwprep build/host/fwprep build/apk/idroid.apk; do
+for f in build/android/ikernel build/android/fwprep build/host/fwprep build/apk/AppDroid.apk; do
   if [ -f "$f" ]; then printf '  %-28s %s bytes\n' "$f" "$(wc -c < "$f" | tr -d ' ')"; fi
 done
 exit $FAILED

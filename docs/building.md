@@ -36,7 +36,7 @@ scripts/build-audio.sh      # the speaker's driver      -> build/guest-audio
 scripts/build-dns.sh        # DNS for Network.framework -> build/guest-dns
 scripts/build-installer.sh  # IPA installer, Maps/share/sensors and Mac input agent -> build/guest-installer
 scripts/build-location.sh   # the location daemon       -> build/guest-location
-scripts/build-apk.sh        # the Android app           -> build/apk/idroid.apk
+scripts/build-apk.sh        # the Android app           -> build/apk/AppDroid.apk
 ```
 
 `scripts/build-apk.sh` also compiles `tools/fwprep` for Android (with Go) and packs whatever
@@ -69,7 +69,11 @@ scripts/demo.sh stop        # stop iOS and the app
 
 What `scripts/demo.sh` does:
 
-- Installs `build/apk/idroid.apk` over `adb` and launches `dev.idroid.panel`.
+- Installs `build/apk/AppDroid.apk` (applicationId `dev.idroid.appdroid`, label AppDroid) over
+  `adb` and launches `dev.idroid.appdroid/.MainActivity`. The stock iDroid app
+  (`dev.idroid.panel`) can stay installed beside it: different applicationIds, so neither
+  replaces the other. `APP_ID=dev.idroid.panel scripts/build-apk.sh` builds the stock package
+  instead.
 - If the app does not have a root yet, stages one into the app's data directory (the debug
   build is debuggable, so `run-as` can write there): copies the System volume from
   `/data/local/tmp/idroid/root` and creates a fresh Data volume from

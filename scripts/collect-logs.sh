@@ -4,7 +4,7 @@
 # Sprint 0 unified diagnostics: gather what ended or troubled a boot into one report.
 #   scripts/collect-logs.sh [OUT_DIR]      (default build/logs/<UTC timestamp>)
 # Copies ikernel.log (shell target: /data/local/tmp/idroid, app target: run-as
-# dev.idroid.panel files/), the GPU host log if any, logcat tail, device props, and runs
+# dev.idroid.appdroid files/), the GPU host log if any, logcat tail, device props, and runs
 # scripts/triage-log.sh on ikernel.log (the per-kind crash table).
 # IDROID_TARGET=shell|app selects the source. Without a device, triages $IKERNEL_LOG if set.
 set -e
@@ -22,7 +22,7 @@ if [ "$have_device" = 1 ]; then
   adb -s "$DEV" shell getprop > "$OUT/getprop.txt" 2>/dev/null || true
   adb -s "$DEV" logcat -d -t 2000 > "$OUT/logcat.txt" 2>/dev/null || true
   if [ "${IDROID_TARGET:-shell}" = app ]; then
-    adb -s "$DEV" shell run-as dev.idroid.panel cat files/ikernel.log > "$OUT/ikernel.log" 2>/dev/null || true
+    adb -s "$DEV" shell run-as dev.idroid.appdroid cat files/ikernel.log > "$OUT/ikernel.log" 2>/dev/null || true
   else
     adb -s "$DEV" shell cat /data/local/tmp/idroid/boot.log > "$OUT/ikernel.log" 2>/dev/null || true
     adb -s "$DEV" shell cat /data/local/tmp/idroid/ikernel.log > "$OUT/ikernel-shell.log" 2>/dev/null || true

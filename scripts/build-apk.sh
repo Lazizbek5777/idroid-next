@@ -1,10 +1,12 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-# Builds the Android app (app/) into build/apk/idroid.apk with the SDK's command line
+# Builds the Android app (app/) into build/apk/AppDroid.apk with the SDK's command line
 # tools (no Gradle). The app carries ikernel (build/android/ikernel, scripts/build.sh) as
 # a native library: the one place in a package an app may execute a file from.
 # Debuggable, so that run-as can put the firmware into its data directory.
+# The app's applicationId is dev.idroid.appdroid (not dev.idroid.panel, the stock iDroid
+# app's), so AppDroid and iDroid install side by side and neither replaces the other.
 set -e
 cd "$(dirname "$0")/.."
 SDK="${ANDROID_HOME:-$HOME/dev/env/android-sdk}"
@@ -13,6 +15,19 @@ JAR="$SDK/platforms/android-37.0/android.jar"
 [ -f "$JAR" ] || JAR="$SDK/platforms/android-37/android.jar"
 [ -f "$JAR" ] || { echo "Install Android SDK Platform 37" >&2; exit 1; }
 O=build/apk
+# The APK's identity. The manifest keeps package="dev.idroid.panel" internally, so relative
+# component names and R.java stay dev.idroid.panel, and aapt2 renames the package in the APK
+# (--rename-manifest-package) to APP_ID. Everything that must match the applicationId - the
+# provider authorities, taskAffinity, the launcher shortcut's targetPackage and the package
+# strings in the code - is renamed with it below. APP_ID=dev.idroid.panel builds the stock
+# iDroid package again; APK_NAME overrides the output file name.
+APP_ID="${APP_ID:-dev.idroid.appdroid}"
+case "$APP_ID" in
+  dev.idroid.appdroid) DEFAULT_APK_NAME=AppDroid.apk ;;
+  dev.idroid.panel) DEFAULT_APK_NAME=idroid.apk ;;
+  *) DEFAULT_APK_NAME="$APP_ID.apk" ;;
+esac
+APK_NAME="${APK_NAME:-$DEFAULT_APK_NAME}"
 # The version, from git: the name is the last tag's ("v0.3" makes 0.3), with what came after
 # it as git describe says it ("0.3-2-gabc1234", "-dirty" with uncommitted changes); the code
 # is the number of commits, which only grows. Without git (a source archive) VERSION_NAME and
@@ -45,7 +60,7 @@ APKSIGNER="$(tool "$BT/apksigner")"
 if [ "${IDROID_ON_WINDOWS:-0}" = 1 ]; then
   case "$JAR" in /*) JAR="$(idroid_winpath "$JAR")" ;; esac
   case "$D8" in *.bat) D8="$(idroid_bat "$D8" --lib "$JAR" --min-api 26 --output build/apk/dex @build/apk/dex-args.txt)" ;; esac
-  case "$APKSIGNER" in *.bat) APKSIGNER="$(idroid_bat "$APKSIGNER" sign --ks build/debug.keystore --ks-pass pass:android --key-pass pass:android --out build/apk/idroid.apk build/apk/aligned.apk)" ;; esac
+  case "$APKSIGNER" in *.bat) APKSIGNER="$(idroid_bat "$APKSIGNER" sign --ks build/debug.keystore --ks-pass pass:android --key-pass pass:android --out "build/apk/$APK_NAME" build/apk/aligned.apk)" ;; esac
 fi
 # The JVM takes a ':' classpath on POSIX and only ';' on Windows, where the jar paths are
 # C:/... (with a colon of their own). The classpaths below are joined with JAVAC_CP_SEP.
@@ -54,26 +69,28 @@ JAVAC_CP_SEP=':'
 # The zip of the APK's entries; without it nothing can be added to base.apk.
 command -v zip >/dev/null || { echo "build-apk.sh: no zip: it packs the APK (install zip, or zip.exe on Windows)"; exit 1; }
 rm -rf "$O" && mkdir -p "$O/classes" "$O/hidden-classes" "$O/dex" "$O/gen"
-# APP_ID=<package id> builds a side-by-side variant (e.g. dev.idroid.appdroid) next to the
-# stock app: the manifest keeps its package, so relative component names and R.java stay
-# dev.idroid.panel, and aapt2 renames the package in the APK. The provider authorities and
-# the constants the code looks them up by take the id too. Default: the manifest package.
-APP_ID="${APP_ID:-dev.idroid.panel}"
 LINK_MANIFEST=app/AndroidManifest.xml
+RES_ROOT=app/res
 SRC_ROOT=app/src
 if [ "$APP_ID" != dev.idroid.panel ]; then
   sed "s/dev\.idroid\.panel\./$APP_ID./g" app/AndroidManifest.xml > "$O/AndroidManifest.xml"
   LINK_MANIFEST="$O/AndroidManifest.xml"
+  # The launcher shortcut's intent names its target package explicitly; its class stays
+  # dev.idroid.panel.SettingsActivity (the Java package is the manifest's, not APP_ID).
+  cp -R app/res "$O/res"
+  RES_ROOT="$O/res"
+  sed -i "s/android:targetPackage=\"dev\.idroid\.panel\"/android:targetPackage=\"$APP_ID\"/" "$RES_ROOT/xml/shortcuts.xml"
   cp -R app/src "$O/src"
   SRC_ROOT="$O/src"
+  # Every string literal naming the app's own package (provider authorities, intent actions,
+  # MacDesktop's --start-app, Gpu's abstract socket names) takes APP_ID; package declarations
+  # and imports stay as they are.
   # sed -i per file in a loop: find -exec with many files hits the exec env limit on MSYS.
-  for auth in files logs privilege; do
-    for f in $(find "$SRC_ROOT" -name '*.java'); do
-      sed -i "s/\"dev\.idroid\.panel\.$auth\"/\"$APP_ID.$auth\"/g" "$f"
-    done
+  for f in $(find "$SRC_ROOT" -name '*.java'); do
+    sed -i "s/\([\"@]\)dev\.idroid\.panel\([.\"]\)/\1$APP_ID\2/g" "$f"
   done
 fi
-"$BT/aapt2" compile --dir app/res -o "$O/res.zip"
+"$BT/aapt2" compile --dir "$RES_ROOT" -o "$O/res.zip"
 if [ "$APP_ID" = dev.idroid.panel ]; then
   "$BT/aapt2" link --debug-mode -o "$O/base.apk" -I "$JAR" --manifest "$LINK_MANIFEST" --java "$O/gen" \
     --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" "$O/res.zip"
@@ -266,6 +283,7 @@ mkdir -p "$O/assets" && cp LICENSE "$O/assets/LICENSE"
 KS=build/debug.keystore
 [ -f "$KS" ] || keytool -genkeypair -keystore "$KS" -storepass android -keypass android -alias debug -keyalg RSA \
   -keysize 2048 -validity 10000 -dname "CN=iDroid debug" >/dev/null 2>&1
-"$APKSIGNER" sign --ks "$KS" --ks-pass pass:android --key-pass pass:android --out "$O/idroid.apk" "$O/aligned.apk"
-ls -l "$O/idroid.apk"
+"$APKSIGNER" sign --ks "$KS" --ks-pass pass:android --key-pass pass:android --out "$O/$APK_NAME" "$O/aligned.apk"
+ls -l "$O/$APK_NAME"
+echo "build-apk.sh: package $APP_ID"
 echo "build-apk.sh: version $VERSION_NAME ($VERSION_CODE)"
