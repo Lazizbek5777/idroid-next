@@ -31,6 +31,8 @@ import java.nio.ByteOrder;
 final class BatteryLink {
     private static final int MAGIC = 0x54424449;  // 'IDBT'
     private static BatteryLink instance;
+    private static volatile int lastPercent = -1;
+    private static volatile boolean lastCharging;
 
     private final Context app;
     private final Object lock = new Object();
@@ -45,6 +47,11 @@ final class BatteryLink {
     private BatteryLink(Context c) {
         app = c;
     }
+
+    /** The charge the status bar shows, from Android's battery broadcast. */
+    static int percent() { return lastPercent; }
+
+    static boolean charging() { return lastCharging; }
 
     static File socketPath(Context c) {
         return socketPath(c, Device.current(c));
@@ -152,6 +159,8 @@ final class BatteryLink {
         if (level < 0 || scale <= 0) return;
         int percent = Math.max(0, Math.min(100, level * 100 / scale));
         int status = i.getIntExtra(BatteryManager.EXTRA_STATUS, BatteryManager.BATTERY_STATUS_UNKNOWN);
+        lastPercent = percent;
+        lastCharging = status == BatteryManager.BATTERY_STATUS_CHARGING;
         int plugged = i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0);
         BatteryManager bm = app.getSystemService(BatteryManager.class);
         // Microamperes, by the documentation; the sign is not the same from one vendor to

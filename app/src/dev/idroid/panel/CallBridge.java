@@ -7,10 +7,14 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
+import android.telecom.PhoneAccountHandle;
 import android.telecom.TelecomManager;
 import android.telephony.PhoneStateListener;
+import android.telephony.SubscriptionManager;
 import android.telephony.TelephonyCallback;
 import android.telephony.TelephonyManager;
+
+import java.util.List;
 
 /**
  * Calls through the phone's own SIM: outgoing calls go to Android's telephony with
@@ -127,6 +131,25 @@ final class CallBridge {
         return granted(Manifest.permission.CALL_PHONE);
     }
 
+    /** The account of the default voice SIM, so a dual-SIM phone does not ask which one. */
+    private PhoneAccountHandle account() {
+        if (telecom == null) return null;
+        try {
+            List<PhoneAccountHandle> accounts = telecom.getCallCapablePhoneAccounts();
+            if (accounts == null || accounts.isEmpty()) return null;
+            int sub = SubscriptionManager.getDefaultVoiceSubscriptionId();
+            if (sub == SubscriptionManager.INVALID_SUBSCRIPTION_ID)
+                sub = SubscriptionManager.getDefaultSubscriptionId();
+            for (PhoneAccountHandle h : accounts) {
+                String id = h.getId();
+                if (id != null && id.contains(String.valueOf(sub))) return h;
+            }
+            return accounts.get(0);
+        } catch (RuntimeException ignored) {
+            return null;
+        }
+    }
+
     /** Places a call through Android's telephony; the system's in-call UI takes over. */
     boolean dial(String number) {
         if (number == null) return false;
@@ -136,8 +159,22 @@ final class CallBridge {
             activity.requestPhonePermissions();
             return false;
         }
+        Uri uri = Uri.fromParts("tel", n, null);
+        PhoneAccountHandle handle = account();
+        if (handle != null) {
+            try {
+                // The SDK stub here exposes only placeCall(Uri, Bundle); devices have the
+                // account-aware overload, which avoids a dual-SIM account picker.
+                java.lang.reflect.Method place = TelecomManager.class.getMethod(
+                        "placeCall", PhoneAccountHandle.class, Uri.class, android.os.Bundle.class);
+                place.invoke(telecom, handle, uri, null);
+                return true;
+            } catch (Exception ignored) {
+                // fall through to the intent; some ROMs refuse explicit accounts
+            }
+        }
         try {
-            Intent call = new Intent(Intent.ACTION_CALL, Uri.fromParts("tel", n, null));
+            Intent call = new Intent(Intent.ACTION_CALL, uri);
             call.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             activity.startActivity(call);
             return true;

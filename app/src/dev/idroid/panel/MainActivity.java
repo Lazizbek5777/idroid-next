@@ -26,6 +26,8 @@ public final class MainActivity extends Activity {
     static final String ACTION_MAC_RESTARTED = "dev.idroid.panel.MAC_RESTARTED";
     /** Launcher shortcut (and automation): opens the dialer, optionally with a number typed in. */
     static final String ACTION_OPEN_DIALER = "dev.idroid.panel.OPEN_DIALER";
+    /** Automation: places a call through this app's own CALL_PHONE permission. */
+    static final String ACTION_PLACE_CALL = "dev.idroid.panel.PLACE_CALL";
     /** Wait before re-hiding unexpectedly visible bars so transient swipe peeks are not fought. */
     private static final long IMMERSIVE_REHIDE_DELAY_MS = 2000;
 
@@ -395,7 +397,7 @@ public final class MainActivity extends Activity {
                 android.widget.FrameLayout.LayoutParams.MATCH_PARENT));
         if (device == Device.PHONE) {
             telephonyStatus = new TelephonyStatus(this);
-            statusBar = new StatusBarOverlay(telephonyStatus);
+            statusBar = new StatusBarOverlay(this, telephonyStatus);
             panel.setPainter(statusBar::paint);
             telephonyStatus.setListener(panel::redraw);
             callBridge = new CallBridge(this);
@@ -449,6 +451,22 @@ public final class MainActivity extends Activity {
     }
 
     private void handleQuickActions(android.content.Intent intent) {
+        if (intent != null && android.content.Intent.ACTION_CALL.equals(intent.getAction())
+                && intent.getData() != null) {
+            String number = intent.getData().getSchemeSpecificPart();
+            if (callBridge != null && number != null) callBridge.dial(number);
+            return;
+        }
+        if (intent != null && android.content.Intent.ACTION_DIAL.equals(intent.getAction())
+                && intent.getData() != null) {
+            openDialer(intent.getData().getSchemeSpecificPart());
+            return;
+        }
+        if (intent != null && ACTION_PLACE_CALL.equals(intent.getAction())) {
+            String number = intent.getStringExtra("number");
+            if (callBridge != null && number != null) callBridge.dial(number);
+            return;
+        }
         if (intent != null && ACTION_OPEN_DIALER.equals(intent.getAction())) {
             if (callOverlay == null) return;
             String number = intent.getStringExtra("number");

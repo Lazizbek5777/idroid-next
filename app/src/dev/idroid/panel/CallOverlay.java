@@ -29,7 +29,7 @@ import android.widget.Toast;
  * calls go through CallBridge.
  */
 final class CallOverlay {
-    private static final int CARD = 0xE61C1C1E;
+    private static final int CARD = 0xFF1C1C1E;
     private static final int GREEN = 0xFF34C759;
     private static final int RED = 0xFFFF3B30;
     private static final int TEXT = 0xFFFFFFFF;
@@ -74,6 +74,7 @@ final class CallOverlay {
         GradientDrawable g = new GradientDrawable();
         g.setColor(color);
         g.setCornerRadius(dp(radiusDp));
+        g.setStroke(1, 0x33FFFFFF);
         return g;
     }
 
@@ -100,6 +101,8 @@ final class CallOverlay {
         b.setScaleType(android.widget.ImageView.ScaleType.CENTER);
         b.setColorFilter(Color.WHITE);
         b.setContentDescription(activity.getString(label));
+        b.setMinimumWidth(dp(64));
+        b.setMinimumHeight(dp(64));
         b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), circle(color), null));
         b.setOnClickListener(v -> action.run());
         return b;
@@ -269,13 +272,16 @@ final class CallOverlay {
     private Dialog open(View content, int width, int gravity, int yOffset) {
         Dialog d = new Dialog(activity);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        content.setElevation(dp(24));
         d.setContentView(content);
         d.setCancelable(false);
         Window w = d.getWindow();
         if (w != null) {
             w.setBackgroundDrawableResource(android.R.color.transparent);
             w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            w.setDimAmount(0f);
             w.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                    | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                     | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN);
             w.setGravity(gravity);
             WindowManager.LayoutParams lp = w.getAttributes();

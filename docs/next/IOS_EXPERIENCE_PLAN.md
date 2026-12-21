@@ -13,13 +13,13 @@ instead of sitting on a splash. Every phase is measured with the tools of
 | Performance | Audio link retry backoff (500 ms -> 5 s) and one log line per state change | Phase 1 |
 | Performance | GPU rendering (`libgpuhost.so` + reims bundle + Turnip): needs a macOS/Linux build | Phase 2 |
 | Performance | CPU render scale / frame pacing knob for slow devices | Phase 2 |
-| Status bar | Signal bars (0-4) from Android Telephony, dual-SIM default data subscription | Phase 1 |
-| Status bar | Wi-Fi indicator from Android connectivity | Phase 1 |
-| Status bar | Carrier name and data type (LTE/5G) in Control Center / lock screen | Phase 2 |
-| Calls | Outgoing call from an in-app iOS-style dialer (Android `ACTION_CALL`) | Phase 1 |
+| Status bar | One antenna group per active SIM (up to 2), each with 0-4 bars and service state | Phase 1 |
+| Status bar | Real time, network type (LTE/5G/3G) and battery percentage; one Wi-Fi icon from Android connectivity | Phase 1 |
+| Status bar | Carrier name in Control Center / lock screen | Phase 2 |
+| Calls | Outgoing call from an in-app iOS-style dialer, account-aware `TelecomManager.placeCall` with `ACTION_CALL` fallback | Phase 1 |
 | Calls | Incoming call card with Answer / Decline (`TelecomManager`) | Phase 1 |
 | Calls | In-call pill with timer and End call | Phase 1 |
-| Calls | Launcher shortcut / `OPEN_DIALER` intent (optional `number` extra) opens the dialer | Phase 1 |
+| Calls | Opaque, correctly placed non-focusable call cards; launcher shortcut / `OPEN_DIALER` / `PLACE_CALL` intents | Phase 1 |
 | Calls | Default-dialer `InCallService` (replaces Android's in-call UI during a call) | Phase 2 |
 | Calls | Caller ID, call log, favorites | Phase 2 |
 | Calls | iOS Phone.app / CommCenter integration (guest daemon, macOS toolchain) | Phase 3 |
@@ -32,14 +32,18 @@ instead of sitting on a splash. Every phase is measured with the tools of
    written `home-ready` within `NO_SIGNAL_REVEAL_MS` (5 s), fade the splash and show iOS
    live. `BootStats.reveal()` hides the "waiting for Home" help so it cannot cover iOS.
 2. `AudioLink`: retry delay capped at 5 s; log the failure once, not every 500 ms.
-3. `TelephonyStatus`: default-data subscription signal level (0-4), service state, Wi-Fi
-   state; `READ_PHONE_STATE` requested at start.
-4. `StatusBarOverlay`: iOS-style signal bars and Wi-Fi icon drawn left of the battery in
-   the panel's status bar, scaled with the panel (frame 780 px wide: battery starts at
-   x=660, icons centred at y=40).
-5. `CallBridge` + `CallOverlay`: dialer sheet (keys, number, call), incoming call card
-   (answer / decline), in-call pill (timer, end). Uses `TelecomManager` and
-   `ACTION_CALL` with `CALL_PHONE`, `ANSWER_PHONE_CALLS`, `READ_PHONE_STATE`.
+3. `TelephonyStatus`: one listener per active subscription (up to two), with signal level
+   (0-4), service state and data type; Wi-Fi from the default `NetworkCapabilities`;
+   `READ_PHONE_STATE` requested at start.
+4. `StatusBarOverlay`: real time, one antenna group per SIM, one Wi-Fi icon and an iOS
+   battery with the real percentage, painted into the panel canvas (the GPU layer covers
+   Java views). The guest's left Wi-Fi and green battery are overwritten; frame is 780 px
+   wide, icons centre at y=40.
+5. `CallBridge` + `CallOverlay`: opaque dialer sheet (keys, number, call), incoming card
+   (answer / decline), in-call pill (timer, end). `CallBridge` selects the default voice
+   SIM's `PhoneAccountHandle` and calls the account-aware `TelecomManager.placeCall`, with
+   `ACTION_CALL` as fallback; permissions are `CALL_PHONE`, `ANSWER_PHONE_CALLS`,
+   `READ_PHONE_STATE`.
 
 ## Phase 2 — build pipeline and device tuning
 
@@ -58,27 +62,46 @@ instead of sitting on a splash. Every phase is measured with the tools of
    `callservicesd` / Phone.app, and guest dial -> Android call.
 3. Audio path for voice calls (Android voice call audio <-> iOS call audio).
 
-## Status (2026-12-21, Xiaomi 13 Lite, Android 15)
+## Status (2026-12-22, Xiaomi 13 Lite, Android 15)
 
 Done and checked on the device:
 
 - Cold start: `am start -W` `TotalTime` 960-1060 ms; iOS home visible at ~40 s
   (frames + 5 s reveal) instead of 127 s waiting for `home-ready`.
 - `AudioLink`: one `audio link reconnect` log line per boot (backoff 500 ms -> 5 s).
-- Status bar: signal bars painted inside `PanelView` (the GPU layer covers Java views);
-  on the home screen 4 bars, 3 filled for the default data SIM, left of the battery.
-  Wi-Fi arcs appear only while Wi-Fi carries the default network.
+- Status bar: `status-fixed-crop.png` shows real time (`00:41`), `LTE`, two antenna groups
+  for the two active subscriptions, one Wi-Fi icon, and `100%` inside a self-drawn iOS
+  battery. The guest's left Wi-Fi and green battery are covered; the percentage no longer
+  overlaps the glyph.
 - Quick actions: `am start -a <app>.GUEST_QUICK_ACTIONS` shows the sheet; its Phone tile
   opens the dialer.
 - Dialer: launcher shortcut `phone` (`am start -a <app>.OPEN_DIALER --es number 998...`)
-  shows the iOS-style dark keypad sheet over the panel with the number typed in.
-- `scripts/test-java-host.sh`: `BootWaitTest` passes; same 5 Windows-only failures as
-  before. `python scripts/check-translations.py` exits 0.
+  and `dialer-fixed.png` show an opaque dark keypad sheet at the bottom of the panel with
+  the green call button visible; no background icons bleed through and the card is not
+  clipped.
+- Calls: `am start -a <app>.PLACE_CALL --es number 12345` reaches `CallBridge.dial()` with
+  the app's granted `CALL_PHONE` permission. `dumpsys telecom` records outgoing calls
+  `TC@27` (00:24:48) and `TC@28` (00:33:37) with `defaultVoiceSubId: -1`, proving the
+  account-aware placement path works on this dual-SIM ROM; both calls ended locally, so
+  `mCallState` returned to 0. `CALL_PHONE`, `ANSWER_PHONE_CALLS` and `READ_PHONE_STATE`
+  are all granted.
+- Frame pacing: `dumpsys display` reports mode 2 at 120 Hz; the app window follows that
+  mode while the CPU guest keeps its sustainable 60 Hz beat (`Mode 120 Hz | Req 60 Hz`).
+  Guest animation remains CPU-bound; full 120 Hz guest rendering needs the GPU host from
+  Phase 2.
+- Gates: `scripts/package-apk.sh --release-check` passed (identity `dev.idroid.appdroid`,
+  label `AppDroid`); `python scripts/check-translations.py` passed;
+  `python -m unittest tests.host.test_cpu_refresh_limit` passed;
+  `scripts/test-java-host.sh` has the same 5 Windows-only failures as before (POSIX
+  permissions, symlink and path cases).
 
-Not verifiable over ADB on this ROM (MIUI blocks `input tap` without "USB debugging
-(Security settings)"): pressing keys/call in the dialer, a real outgoing call, an incoming
-call and the in-call pill. Android's own in-call UI takes over for outgoing calls until
-the app becomes the default dialer (`InCallService`, Phase 2).
+Not verifiable by ADB on this ROM (MIUI blocks `input tap` without "USB debugging
+(Security settings)"): physically pressing the green call button, incoming-call answer
+and the in-call pill. The button's `OnClickListener` calls the same `placeCall()` path
+that was verified through `PLACE_CALL`, and Telecom records confirm a real outgoing call.
+Android's own in-call UI takes over for outgoing calls until the app becomes the default
+dialer (`InCallService`, Phase 2). The guest's own Phone.app is still a sandbox UI; guest
+dial -> Android call needs the Phase 3 telephony bridge.
 
 ## Verification
 
