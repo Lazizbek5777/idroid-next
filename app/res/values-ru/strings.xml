@@ -398,4 +398,19 @@
     <string name="settings_priv_status_shizuku_root">Активен (Shizuku с правами root)</string>
     <string name="settings_priv_status_shizuku_adb">Активен (Shizuku через ADB)</string>
     <string name="settings_priv_status_waiting">%1$s · Нажмите, чтобы подключиться или сменить режим</string>
+
+    <!-- Phone bridge: iOS-style dialer and call cards over the panel. -->
+    <string name="nav_phone">Телефон</string>
+    <string name="call_title">Телефон</string>
+    <string name="call_number_hint">Введите номер</string>
+    <string name="call_incoming">Входящий вызов</string>
+    <string name="call_unknown">Неизвестный номер</string>
+    <string name="call_answer">Ответить</string>
+    <string name="call_decline">Отклонить</string>
+    <string name="call_end">Завершить</string>
+    <string name="call_in_progress">Разговор</string>
+    <string name="call_no_permission">Для звонков нужно разрешение «Телефон»</string>
+    <string name="call_failed">Не удалось позвонить</string>
+    <string name="call_close">Закрыть</string>
+    <string name="call_backspace">Удалить</string>
 </resources>

@@ -19,6 +19,13 @@ final class BootWait {
         return connected && (ready || bootShown || connectedMs >= timeoutMs);
     }
 
+    // A build without the guest installer never writes home-ready: once the panel is connected
+    // and pictures arrive, show iOS instead of hiding it behind the splash for two minutes.
+    static boolean revealWithoutSignal(boolean connected, boolean ready, boolean failed,
+                                       boolean hasFrames, long connectedMs, long revealMs) {
+        return connected && !ready && !failed && hasFrames && connectedMs >= revealMs;
+    }
+
     // Only the watcher that still owns the boot may consume a complete marker.
     static String rebootRequest(File marker) {
         try {

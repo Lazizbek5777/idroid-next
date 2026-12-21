@@ -16,6 +16,7 @@ final class BootStats {
     enum Waiting { PREPARATION, PANEL, FRAME, HOME }
     private long offerAt = -1;
     private boolean restarting;
+    private boolean revealed;
 
     synchronized void watchPhone(boolean firstBoot) {
         offerAt = start + (firstBoot ? 180_000 : 60_000);
@@ -25,8 +26,14 @@ final class BootStats {
         offerAt = -1;
     }
 
+    /** iOS is already on screen without the guest's word: no waiting help is needed. */
+    synchronized void reveal() {
+        revealed = true;
+        offerAt = -1;
+    }
+
     synchronized Waiting waiting(long now) {
-        if (offerAt < 0 || now < offerAt || ready >= 0 || ended()) return null;
+        if (revealed || offerAt < 0 || now < offerAt || ready >= 0 || ended()) return null;
         if (launched < 0) return Waiting.PREPARATION;
         if (connected < 0) return Waiting.PANEL;
         return first < 0 ? Waiting.FRAME : Waiting.HOME;

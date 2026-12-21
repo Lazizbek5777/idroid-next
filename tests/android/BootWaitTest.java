@@ -64,6 +64,15 @@ public class BootWaitTest {
             throw new AssertionError("timeout readiness must survive a reconnect");
         if (BootWait.panelReady(true, false, false, 0, timeout))
             throw new AssertionError("a fresh boot must wait again");
+        // Without a home-ready word, live frames reveal iOS after the short fallback only.
+        if (!BootWait.revealWithoutSignal(true, false, false, true, 5000, 5000))
+            throw new AssertionError("live frames must reveal iOS after the fallback delay");
+        if (BootWait.revealWithoutSignal(true, false, false, true, 4999, 5000)
+                || BootWait.revealWithoutSignal(true, false, false, false, 9000, 5000)
+                || BootWait.revealWithoutSignal(true, true, false, true, 9000, 5000)
+                || BootWait.revealWithoutSignal(true, false, true, true, 9000, 5000)
+                || BootWait.revealWithoutSignal(false, false, false, true, 9000, 5000))
+            throw new AssertionError("fallback must need frames, a connection, no failure and no signal");
     }
 
     public static void main(String[] args) throws InterruptedException, IOException {

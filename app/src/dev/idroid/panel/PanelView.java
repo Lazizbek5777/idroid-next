@@ -136,6 +136,8 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
     private static final float SPLASH_WIDTH = 0.22f;
     /** How long iOS may take to say it is ready, once there (the first boot of a Data volume takes minutes). */
     private static final long READY_AT_LATEST_MS = 120_000;
+    /** Without a home-ready word (a build with no guest installer), show the live frames after this. */
+    private static final long NO_SIGNAL_REVEAL_MS = 5_000;
     /** A watch's system has nothing of ours in it to say so: it is taken to be up this long after it is there. */
     private static final long WATCH_READY_MS = 45_000;
     /** macOS fades in as soon as WindowServer draws its first frame, or after this fallback. */
@@ -276,6 +278,34 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
     private boolean waking;            // main thread: the touch under way is the side button
     private volatile String status = "", statusDetail = "";  // none for an ordinary boot
     private volatile boolean failed;  // the boot ended: the word and its reason are the screen, and the layer is hidden
+
+    /** Told when the panel's shown fraction changes: 0 under the splash, 1 when iOS is visible. */
+    interface ShownListener {
+        void onPanelShown(float alpha);
+    }
+
+    private volatile ShownListener shownListener;
+    private float lastShownAlpha = -1f;  // drawLock held
+    private volatile Painter painter;
+
+    void setShownListener(ShownListener l) {
+        shownListener = l;
+    }
+
+    /** Draws over the panel's picture in the frame's own pixels (the phone's status indicators). */
+    interface Painter {
+        void paint(Canvas c, int frameWidth, int frameHeight, float shown);
+    }
+
+    void setPainter(Painter p) {
+        painter = p;
+    }
+
+    /** Redraws the panel after something over its picture changed (main thread). */
+    void redraw() {
+        if (Looper.myLooper() == Looper.getMainLooper()) draw();
+        else post(this::draw);
+    }
     private final Object drawLock = new Object();  // one drawing at a time: the link's thread, the main one, a boot's
     private PanelLink link;
 
@@ -968,6 +998,23 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
                                         frameMatrix.postTranslate(screen.centerX(), screen.centerY());
                                         c.drawBitmap(frame, frameMatrix, bitmapPaint);
                                     }
+                                    Painter over = painter;
+                                    if (over != null) {
+                                        int layer = c.save();
+                                        if (quarterTurns == 0) {
+                                            c.translate(screen.left, screen.top);
+                                            c.scale(screen.width() / frame.getWidth(), screen.height() / frame.getHeight());
+                                        } else {
+                                            float rw = (quarterTurns & 1) != 0 ? frame.getHeight() : frame.getWidth();
+                                            float rh = (quarterTurns & 1) != 0 ? frame.getWidth() : frame.getHeight();
+                                            c.translate(screen.centerX(), screen.centerY());
+                                            c.rotate(quarterTurns == 1 ? 270f : (quarterTurns == 2 ? 180f : 90f));
+                                            c.scale(screen.width() / rw, screen.height() / rh);
+                                            c.translate(-frame.getWidth() / 2f, -frame.getHeight() / 2f);
+                                        }
+                                        over.paint(c, frame.getWidth(), frame.getHeight(), shown);
+                                        c.restoreToCount(layer);
+                                    }
                                 }
                                 if (frame != null && panelOn && shown > 0 && canPose() && cursorVisible && cursorBitmap != null
                                         && cursorPanelW > 0 && cursorPanelH > 0 && cursorW > 0 && cursorH > 0) {
@@ -1005,7 +1052,13 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
             }
             // A failure shows nothing of the GPU's own layer, whatever the link says it has
             // ready: the reason is the screen.
-            DisplayLink.alpha(this, failed ? 0 : alpha);
+            float visible = failed ? 0f : alpha;
+            if (visible != lastShownAlpha) {
+                lastShownAlpha = visible;
+                ShownListener l = shownListener;
+                if (l != null) post(() -> l.onPanelShown(visible));
+            }
+            DisplayLink.alpha(this, visible);
             refreshControls();
         }
     }
@@ -1289,7 +1342,14 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
     /** iOS is there with its Home Screen (or should be by now). Holds lock. */
     private boolean up(long now) {
         if (mac) return connected && (DisplayLink.frames() + linkFrames > 0 || now - connectedAt >= readyAtLatest);
-        return BootWait.panelReady(connected, ready, bootShown, now - connectedAt, readyAtLatest);
+        if (BootWait.panelReady(connected, ready, bootShown, now - connectedAt, readyAtLatest)) return true;
+        if (watch) return false;
+        boolean frames = DisplayLink.frames() + linkFrames > 0;
+        if (!BootWait.revealWithoutSignal(connected, ready, failed, frames,
+                now - connectedAt, NO_SIGNAL_REVEAL_MS)) return false;
+        BootStats s = stats;
+        if (s != null) s.reveal();
+        return true;
     }
 
     /** iosShown without moving anything on. Holds lock. */
@@ -1373,6 +1433,8 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
             if (lw > 0 && lh > 0) layoutScreen(lw, lh);
         }
         draw();
+        // A frame can start the splash fade or the reveal; keep drawing until it settles.
+        post(this::keepMoving);
         return true;
     }
 

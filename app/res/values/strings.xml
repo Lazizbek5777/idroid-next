@@ -408,4 +408,19 @@
     <string name="settings_priv_status_shizuku_root">Active (Shizuku Root)</string>
     <string name="settings_priv_status_shizuku_adb">Active (Shizuku ADB)</string>
     <string name="settings_priv_status_waiting">%1$s · Tap to connect or change mode</string>
+
+    <!-- Phone bridge: iOS-style dialer and call cards over the panel. -->
+    <string name="nav_phone">Phone</string>
+    <string name="call_title">Phone</string>
+    <string name="call_number_hint">Enter number</string>
+    <string name="call_incoming">Incoming call</string>
+    <string name="call_unknown">Unknown number</string>
+    <string name="call_answer">Answer</string>
+    <string name="call_decline">Decline</string>
+    <string name="call_end">End call</string>
+    <string name="call_in_progress">On call</string>
+    <string name="call_no_permission">Phone permission is needed for calls</string>
+    <string name="call_failed">Could not start the call</string>
+    <string name="call_close">Close</string>
+    <string name="call_backspace">Delete</string>
 </resources>

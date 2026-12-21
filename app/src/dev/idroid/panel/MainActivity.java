@@ -24,6 +24,8 @@ import android.window.OnBackInvokedDispatcher;
  */
 public final class MainActivity extends Activity {
     static final String ACTION_MAC_RESTARTED = "dev.idroid.panel.MAC_RESTARTED";
+    /** Launcher shortcut (and automation): opens the dialer, optionally with a number typed in. */
+    static final String ACTION_OPEN_DIALER = "dev.idroid.panel.OPEN_DIALER";
     /** Wait before re-hiding unexpectedly visible bars so transient swipe peeks are not fought. */
     private static final long IMMERSIVE_REHIDE_DELAY_MS = 2000;
 
@@ -51,6 +53,12 @@ public final class MainActivity extends Activity {
     private int appliedThemeMode = ThemePrefs.SYSTEM;
     private GuestQuickActions quickActions;
     private PerformanceOverlay performance;
+    // The phone's own SIM drawn over the panel: iOS status bar indicators and call UI.
+    private TelephonyStatus telephonyStatus;
+    private StatusBarOverlay statusBar;
+    private CallBridge callBridge;
+    private CallOverlay callOverlay;
+    static final int REQUEST_PHONE = 0x5048;  // 'PH'
     private HomeReady homeReady;
     private OrientationLockSync orientationLock;
     private int appliedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
@@ -385,6 +393,15 @@ public final class MainActivity extends Activity {
         root.addView(content, new android.widget.FrameLayout.LayoutParams(
                 android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
                 android.widget.FrameLayout.LayoutParams.MATCH_PARENT));
+        if (device == Device.PHONE) {
+            telephonyStatus = new TelephonyStatus(this);
+            statusBar = new StatusBarOverlay(telephonyStatus);
+            panel.setPainter(statusBar::paint);
+            telephonyStatus.setListener(panel::redraw);
+            callBridge = new CallBridge(this);
+            callOverlay = new CallOverlay(this, callBridge);
+            callBridge.setListener(callOverlay::onCallState);
+        }
         performance = new PerformanceOverlay(this, panel);
         android.widget.FrameLayout.LayoutParams overlayParams = new android.widget.FrameLayout.LayoutParams(
                 android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
@@ -392,7 +409,7 @@ public final class MainActivity extends Activity {
         overlayParams.gravity = android.view.Gravity.TOP | android.view.Gravity.CENTER_HORIZONTAL;
         root.addView(performance, overlayParams);
         setContentView(root);
-        if (device == Device.PHONE && hasPip(this)) panel.onLayout(this::updatePip);
+        if (device == Device.PHONE) panel.onLayout(this::panelLaidOut);
         if (Build.VERSION.SDK_INT >= 30) installImmersiveInsetsListener();
         applyImmersiveMode();
         if (Build.VERSION.SDK_INT >= 34) followBackGestures();
@@ -402,9 +419,20 @@ public final class MainActivity extends Activity {
         if (device == Device.PHONE) {
             quickActions = new GuestQuickActions(this, panel);
             bootHelp = new BootHelp(this);
+            // The status bar's signal bars and the dialer need the phone's permission: asked
+            // once at the first start, again when the dialer is opened without it.
+            android.content.SharedPreferences panelPrefs = getSharedPreferences("panel", MODE_PRIVATE);
+            if (!panelPrefs.getBoolean("phone_asked", false)) {
+                panelPrefs.edit().putBoolean("phone_asked", true).apply();
+                requestPhonePermissions();
+            }
         }
         if (savedInstanceState == null) handleQuickActions(getIntent());
-        else pendingQuickActions = savedInstanceState.getBoolean("pending_quick_actions", false);
+        else {
+            pendingQuickActions = savedInstanceState.getBoolean("pending_quick_actions", false);
+            pendingDial = savedInstanceState.getBoolean("pending_dial", false);
+            pendingDialNumber = savedInstanceState.getString("pending_dial_number");
+        }
         UpdateCheck.onLaunch(this);  // a newer release on GitHub: offered in a dialog
     }
 
@@ -421,12 +449,27 @@ public final class MainActivity extends Activity {
     }
 
     private void handleQuickActions(android.content.Intent intent) {
+        if (intent != null && ACTION_OPEN_DIALER.equals(intent.getAction())) {
+            if (callOverlay == null) return;
+            String number = intent.getStringExtra("number");
+            if (number != null) pendingDialNumber = number;
+            if (hasWindowFocus()) {
+                String typed = pendingDialNumber;
+                pendingDialNumber = null;
+                openDialer(typed);
+            } else {
+                pendingDial = true;
+            }
+            return;
+        }
         if (quickActions == null || !GuestQuickActions.ACTION.equals(intent.getAction())) return;
         if (hasWindowFocus()) quickActions.show();
         else pendingQuickActions = true;
     }
 
     private boolean pendingQuickActions;
+    private boolean pendingDial;
+    private String pendingDialNumber;
     private boolean recreatePendingQuickActions;
 
     /** A completed back with no left-edge gesture closes macOS IME, takes iOS Home, or leaves the app. */
@@ -834,6 +877,42 @@ public final class MainActivity extends Activity {
         catch (IllegalStateException | IllegalArgumentException e) { android.util.Log.w("iDroid", "PiP unavailable", e); }
     }
 
+    /** The panel's rectangle changed: PiP's bounds are refreshed. */
+    private void panelLaidOut() {
+        updatePip();
+    }
+
+    /** Asks for the phone permissions the status indicators and the dialer need. */
+    void requestPhonePermissions() {
+        java.util.ArrayList<String> ask = new java.util.ArrayList<>();
+        if (checkSelfPermission(android.Manifest.permission.READ_PHONE_STATE)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED)
+            ask.add(android.Manifest.permission.READ_PHONE_STATE);
+        if (checkSelfPermission(android.Manifest.permission.CALL_PHONE)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED)
+            ask.add(android.Manifest.permission.CALL_PHONE);
+        if (checkSelfPermission(android.Manifest.permission.ANSWER_PHONE_CALLS)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED)
+            ask.add(android.Manifest.permission.ANSWER_PHONE_CALLS);
+        if (ask.isEmpty()) {
+            if (telephonyStatus != null) telephonyStatus.refresh();
+            if (callBridge != null) callBridge.refresh();
+            return;
+        }
+        requestPermissions(ask.toArray(new String[0]), REQUEST_PHONE);
+    }
+
+    /** The iOS-style dialer over the panel (GuestQuickActions' Phone tile). */
+    void showDialer() {
+        openDialer(null);
+    }
+
+    void openDialer(String number) {
+        if (callOverlay == null) return;
+        if (callBridge != null && !callBridge.canCall()) requestPhonePermissions();
+        callOverlay.showDialer(number);
+    }
+
     @android.annotation.TargetApi(29)
     @Override
     public void onTopResumedActivityChanged(boolean topResumed) {
@@ -893,6 +972,7 @@ public final class MainActivity extends Activity {
         if (small) {
             inputFocus(false);
             if (bootHelp != null) bootHelp.hide();
+            if (callOverlay != null) callOverlay.setSuppressed(true);
             syncPerformanceOverlay(true);
             panel.cancelTouches();
             if (camera != null) camera.pause();
@@ -906,6 +986,7 @@ public final class MainActivity extends Activity {
                 openCameraLink();
                 applyImmersiveMode();
                 updatePip();
+                if (callOverlay != null) callOverlay.setSuppressed(false);
                 syncPerformanceOverlay(false);
             }
         }
@@ -987,6 +1068,8 @@ public final class MainActivity extends Activity {
     protected void onSaveInstanceState(android.os.Bundle out) {
         super.onSaveInstanceState(out);
         out.putBoolean("pending_quick_actions", pendingQuickActions || recreatePendingQuickActions);
+        out.putBoolean("pending_dial", pendingDial);
+        out.putString("pending_dial_number", pendingDialNumber);
     }
 
     @Override
@@ -1002,6 +1085,7 @@ public final class MainActivity extends Activity {
         if (decor != null) decor.removeCallbacks(reapplyImmersive);
         if (mic != null) mic.focus(false);
         pendingQuickActions = false;
+        pendingDial = false;
         if (quickActions != null) quickActions.setActive(false);
         super.onPause();
     }
@@ -1031,6 +1115,12 @@ public final class MainActivity extends Activity {
             if (pendingQuickActions) {
                 pendingQuickActions = false;
                 quickActions.show();
+            }
+            if (pendingDial) {
+                pendingDial = false;
+                String typed = pendingDialNumber;
+                pendingDialNumber = null;
+                openDialer(typed);
             }
             applyImmersiveMode();
         } else {
@@ -1128,6 +1218,8 @@ public final class MainActivity extends Activity {
         else registerReceiver(ringerMode, ringer);
         if (macExternal != null) macExternal.start();
         if (Device.current(this) == Device.PHONE) motionLink = MotionLink.start(this);
+        if (telephonyStatus != null) telephonyStatus.start();
+        if (callBridge != null) callBridge.start();
         if (Device.current(this).ios()) LocationLink.start(this);  // while iDroid is in front (where the permission is granted)
         // What iOS puts in On My iPhone > Send to Android, in Download/iOS.
         if (Device.current(this).ios()) SendToAndroid.start(this);
@@ -1262,6 +1354,10 @@ public final class MainActivity extends Activity {
         else if (request == BluetoothPairing.PERMISSION)
             bluetooth.pairing.permissionResult(results.length > 0
                     && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED);
+        else if (request == REQUEST_PHONE) {
+            if (telephonyStatus != null) telephonyStatus.refresh();
+            if (callBridge != null) callBridge.refresh();
+        }
     }
 
     @Override
@@ -1358,6 +1454,9 @@ public final class MainActivity extends Activity {
     @Override
     protected void onStop() {
         bluetooth.stop();
+        if (callBridge != null) callBridge.stop();
+        if (callOverlay != null) callOverlay.closeAll();
+        if (telephonyStatus != null) telephonyStatus.stop();
         if (mic != null) { mic.focus(false); mic = null; }
         View decor = getWindow().peekDecorView();
         if (decor != null) decor.removeCallbacks(releaseKeysIfUnfocused);

@@ -12,4 +12,16 @@
             android:targetPackage="dev.idroid.panel"
             android:targetClass="dev.idroid.panel.SettingsActivity" />
     </shortcut>
+    <!-- A long press on the app's icon: the iOS-style dialer over the panel. -->
+    <shortcut
+        android:shortcutId="phone"
+        android:enabled="true"
+        android:icon="@drawable/nav_phone"
+        android:shortcutShortLabel="@string/nav_phone"
+        android:shortcutLongLabel="@string/nav_phone">
+        <intent
+            android:action="dev.idroid.panel.OPEN_DIALER"
+            android:targetPackage="dev.idroid.panel"
+            android:targetClass="dev.idroid.panel.MainActivity" />
+    </shortcut>
 </shortcuts>

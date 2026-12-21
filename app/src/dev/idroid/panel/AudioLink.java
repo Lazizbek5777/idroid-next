@@ -152,12 +152,15 @@ final class AudioLink {
         byte[] header = new byte[16];
         AudioTimestamp ts = new AudioTimestamp();
         int attempt = 0;
+        int failures = 0;
         while (running) {
             AudioTrack track = null;
             try (HostSocket s = HostSocket.connect(path)) {
                 synchronized (this) {
                     if (!running) break;
                     socket = s;
+                    attempt = 0;
+                    failures = 0;
                 }
                 DataInputStream in = new DataInputStream(s.getInputStream());
                 in.readFully(header);
@@ -364,7 +367,9 @@ final class AudioLink {
                     carry = rem;
                 }
             } catch (IOException | RuntimeException e) {
-                if (running) Log.d(TAG, "audio link reconnect", e);
+                // The guest audio driver is absent in builds without guest-audio: log once,
+                // then retry quietly with backoff instead of a stack trace every 500 ms.
+                if (running && failures++ == 0) Log.d(TAG, "audio link reconnect: " + e);
             } finally {
                 latencyMs = 0;
                 synchronized (this) {
@@ -374,7 +379,7 @@ final class AudioLink {
                 if (track != null) track.release();
             }
             try {
-                Thread.sleep(BootWait.retryDelayMs(attempt++, 500));
+                Thread.sleep(BootWait.retryDelayMs(attempt++, 5000));
             } catch (InterruptedException e) {
                 return;
             }

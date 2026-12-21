@@ -80,6 +80,7 @@ if [ "$APP_ID" != dev.idroid.panel ]; then
   cp -R app/res "$O/res"
   RES_ROOT="$O/res"
   sed -i "s/android:targetPackage=\"dev\.idroid\.panel\"/android:targetPackage=\"$APP_ID\"/" "$RES_ROOT/xml/shortcuts.xml"
+  sed -i "s/android:action=\"dev\.idroid\.panel\./android:action=\"$APP_ID./g" "$RES_ROOT/xml/shortcuts.xml"
   cp -R app/src "$O/src"
   SRC_ROOT="$O/src"
   # Every string literal naming the app's own package (provider authorities, intent actions,

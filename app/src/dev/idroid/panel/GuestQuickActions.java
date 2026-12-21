@@ -196,6 +196,7 @@ final class GuestQuickActions {
         LinearLayout middle = row(box);
         button(middle, R.drawable.nav_wifi, R.string.nav_wifi, () -> guest('W'));
         button(middle, R.drawable.nav_location, R.string.nav_location, () -> guest('L'));
+        button(row(box), R.drawable.nav_phone, R.string.nav_phone, activity::showDialer);
         if (Build.VERSION.SDK_INT >= 34)
             button(row(box), R.drawable.nav_output, R.string.nav_output, this::mediaOutput);
         LinearLayout bottom = row(box);
