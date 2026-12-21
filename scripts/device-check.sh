@@ -25,7 +25,7 @@ bad() { FAIL=$((FAIL+1)); printf '  %-26s %s  <-- FAIL\n' "$1" "$2"; }
 
 echo "device: $SER ($(p ro.product.manufacturer) $(p ro.product.model))"
 ABI="$(p ro.product.cpu.abilist)"
-case " $ABI " in *" arm64-v8a "*) chk "abi" "$ABI" ;; *) bad "abi" "$ABI (needs arm64-v8a)" ;; esac
+case ",$ABI," in *,arm64-v8a,*) chk "abi" "$ABI" ;; *) bad "abi" "$ABI (needs arm64-v8a)" ;; esac
 API="$(p ro.build.version.sdk)"
 if [ "${API:-0}" -ge 33 ] 2>/dev/null; then chk "android sdk" "$API (>= 33: GPU host + phantom switch)"
 elif [ "${API:-0}" -ge 30 ] 2>/dev/null; then chk "android sdk" "$API (11+: GPU host; phantom switch not available)"
@@ -38,8 +38,10 @@ if [ -n "$KM" ] && [ "$KM" -ge 513 ] 2>/dev/null; then chk "kernel version" ">= 
 elif [ -n "$KM" ] && [ "$KM" -ge 510 ] 2>/dev/null; then chk "kernel version" "5.10/5.11/5.12 — needs the PAuth backport (docs/next/DEVICE_MATRIX.md)"
 else chk "kernel version" "$KREL — 4.19+ runs without PAuth (slower arm64e emulation)"; fi
 FEAT="$(p ro.product.cpu.features) $(p ro.product.cpu.features.arm64 2>/dev/null)"
-case "$FEAT" in *ASIMD*) chk "cpu features" "arm64 baseline (ASIMD)" ;; *) chk "cpu features" "unreported" ;; esac
-case "$FEAT" in *LSE*) chk "lse atomics" "present" ;; *) chk "lse atomics" "not reported (ikernel needs LSE — see DEVICE_MATRIX)" ;; esac
+# Some ROMs (MIUI/HyperOS) leave the property empty: the kernel's own list is authoritative.
+[ -n "$(printf '%s' "$FEAT" | tr -d ' ')" ] || FEAT="$(adb -s "$SER" shell 'grep -m1 -E "^Features|^flags" /proc/cpuinfo' 2>/dev/null | tr -d '\r')"
+case "$FEAT" in *ASIMD*|*asimd*) chk "cpu features" "arm64 baseline (ASIMD)" ;; *) chk "cpu features" "unreported" ;; esac
+case "$FEAT" in *LSE*|*lse*|*atomics*) chk "lse atomics" "present" ;; *) chk "lse atomics" "not reported (ikernel needs LSE — see DEVICE_MATRIX)" ;; esac
 MEMK="$(adb -s "$SER" shell cat /proc/meminfo 2>/dev/null | tr -d '\r' | awk '/MemTotal/ {printf "%d", $2/1024}')"
 if [ -n "$MEMK" ] && [ "$MEMK" -ge 8192 ] 2>/dev/null; then chk "ram" "${MEMK} MB (>= 8 GB recommended)"
 elif [ -n "$MEMK" ] && [ "$MEMK" -ge 5600 ] 2>/dev/null; then chk "ram" "${MEMK} MB (>= 6 GB minimum)"
