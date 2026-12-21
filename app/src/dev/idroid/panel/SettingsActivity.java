@@ -1467,7 +1467,8 @@ public final class SettingsActivity extends Activity {
         }
         ui.row(rate, getString(R.string.settings_refresh), getString(refresh.detail),
                 R.string.settings_refresh_help, v -> chooseRefreshMode(refresh));
-        ui.footer(rate, Device.current(this).words(getString(R.string.display_next_boot)));
+        ui.footer(rate, getString(R.string.settings_refresh_adaptive) + " · "
+                + Device.current(this).words(getString(R.string.display_next_boot)));
         if (Gpu.cpuChosen(this)) {
             // Chosen in the guide, where the GPU could not draw for iOS: turned off from here.
             final TextView zoomDetail = phoneZoomDetail;
@@ -1886,6 +1887,7 @@ public final class SettingsActivity extends Activity {
         for (int i = 0; i < modes.length; i++) labels[i] = getString(modes[i].label);
         ui.choose(getString(R.string.settings_refresh), labels, current.ordinal(), which -> {
             modes[which].save(this);
+            FrameRatePolicy.clear(this);  // a manual choice replaces the measured ceiling
             render();
         });
     }

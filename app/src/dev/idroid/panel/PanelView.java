@@ -66,6 +66,50 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
      */
     private volatile int requestedHz;
     private volatile boolean saverOn;  // saver as last applied; any thread
+    // Delivered frames are sampled to keep the panel's request at a rate the guest can hold.
+    private static final long RATE_SAMPLE_MS = 2000;
+    private long rateSampleAt, rateSampleFrames, rateRaiseAt;
+    private int rateLowSamples, rateHighSamples;
+    private Object thermalListener;  // PowerManager.OnThermalStatusChangedListener on API 30+
+    private final Runnable rateSampler = new Runnable() {
+        @Override public void run() {
+            if (!isAttachedToWindow()) return;
+            long now = SystemClock.elapsedRealtime();
+            long frames;
+            synchronized (lock) { frames = DisplayLink.frames() + linkFrames; }
+            if (rateSampleAt > 0 && now >= rateRaiseAt) {
+                long elapsed = now - rateSampleAt;
+                float fps = elapsed > 0 ? (frames - rateSampleFrames) * 1000f / elapsed : 0f;
+                int target = effectiveHz(saverOnNow());
+                if (fps >= 1f && fps < target * 0.65f) {
+                    if (++rateLowSamples >= 3) {
+                        int lower = FrameRatePolicy.stepDown(target, 60);
+                        if (lower < target) {
+                            FrameRatePolicy.record(getContext(), lower);
+                            applyRate(lower);
+                            rateRaiseAt = now + 60_000L;
+                        }
+                        rateLowSamples = 0;
+                    }
+                } else rateLowSamples = 0;
+                if (fps >= target * 0.95f) {
+                    if (++rateHighSamples >= 10) {
+                        int ceiling = Math.max(requestedHz,
+                                Math.round(Gpu.allowedRate(getContext(), false)));
+                        int higher = FrameRatePolicy.stepUp(target, ceiling);
+                        if (higher > target) {
+                            FrameRatePolicy.record(getContext(), higher);
+                            applyRate(higher);
+                        }
+                        rateHighSamples = 0;
+                    }
+                } else rateHighSamples = 0;
+            }
+            rateSampleAt = now;
+            rateSampleFrames = frames;
+            postDelayed(this, RATE_SAMPLE_MS);
+        }
+    };
     // Battery saver changes, as Settings.Global's low_power: on, this panel's rate
     // requests cap at 60 Hz; off, they go back to the guest's own rate. The guest's
     // beat cannot move (kernel/main.cpp baked --refresh into its environment at
@@ -385,6 +429,17 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
             padZoomPrefs.registerOnSharedPreferenceChangeListener(padZoomChanged);
         getContext().getContentResolver().registerContentObserver(
                 Settings.Global.getUriFor("low_power"), false, saverObserver);
+        if (Build.VERSION.SDK_INT >= 30) {
+            android.os.PowerManager pm = getContext().getSystemService(android.os.PowerManager.class);
+            if (pm != null) {
+                thermalListener = (android.os.PowerManager.OnThermalStatusChangedListener) status ->
+                        applyRate(effectiveHz(saverOnNow()));
+                pm.addThermalStatusListener((android.os.PowerManager.OnThermalStatusChangedListener) thermalListener);
+            }
+        }
+        removeCallbacks(rateSampler);
+        rateSampleAt = 0;
+        postDelayed(rateSampler, RATE_SAMPLE_MS);
         if (requestedHz > 0) applyRateNow();
     }
 
@@ -397,6 +452,13 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
         if (macTouchPrefs != null) macTouchPrefs.unregisterOnSharedPreferenceChangeListener(macTouchChanged);
         if (padZoomPrefs != null) padZoomPrefs.unregisterOnSharedPreferenceChangeListener(padZoomChanged);
         getContext().getContentResolver().unregisterContentObserver(saverObserver);
+        removeCallbacks(rateSampler);
+        if (thermalListener != null && Build.VERSION.SDK_INT >= 30) {
+            android.os.PowerManager pm = getContext().getSystemService(android.os.PowerManager.class);
+            if (pm != null) pm.removeThermalStatusListener(
+                    (android.os.PowerManager.OnThermalStatusChangedListener) thermalListener);
+            thermalListener = null;
+        }
         super.onDetachedFromWindow();
     }
 
@@ -1526,6 +1588,10 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
             // Keep the maximum reported rate until clearFailure resets it.
             if (hz > requestedHz) requestedHz = hz;
         }
+        rateSampleAt = 0;
+        rateLowSamples = 0;
+        rateHighSamples = 0;
+        rateRaiseAt = SystemClock.elapsedRealtime() + 5000L;
         if (hz > 0) applyRateNow();
         placeLayer();
         draw();
@@ -1562,32 +1628,38 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
         return pm != null && pm.isPowerSaveMode();
     }
 
-    /** The rate to ask for now: `requestedHz`, capped at the saver rate (60 Hz) under saver. */
+    /** The rate to ask for now: the guest's beat, capped by saver, heat and measured rate. */
     private int effectiveHz(boolean saver) {
-        if (!saver) return requestedHz;
-        int hz = Math.round(Gpu.allowedRate(getContext(), true));
-        if (hz < 10) hz = 60;
-        return requestedHz > 0 ? Math.min(hz, requestedHz) : hz;
+        int hz = requestedHz;
+        if (saver) {
+            int cap = Math.round(Gpu.allowedRate(getContext(), true));
+            if (cap < 10) cap = 60;
+            hz = hz > 0 ? Math.min(cap, hz) : cap;
+        }
+        return FrameRatePolicy.cap(hz, 0,
+                FrameRatePolicy.thermalCap(getContext()), FrameRatePolicy.sustained(getContext()));
     }
 
-    /**
-     * iOS draws `hz` times a second at most: this window asks for the mode of the screen that
-     * refreshes so (the slowest that is fast enough, of those as large as the one it is in),
-     * and the layer of the GPU's pictures for that rate. What the system gives is its to say.
-     * Battery saver caps those requests at 60 Hz while it is on and lets them back to
-     * the guest's own rate when it goes off (saverObserver); the guest's own beat,
-     * set at boot to the capped peak, does not move.
-     */
+    /** Re-applies the guest's beat and the window's independent, screen-paced mode. */
     private void applyRateNow() {
         boolean saver = saverOnNow();
         saverOn = saver;
         applyRate(effectiveHz(saver));
     }
 
-    /** Asks for `hz`: the layer's rate at once, the window's mode on the main thread. */
+    /**
+     * The layer follows the guest's beat (`hz`), but the window itself asks for the screen's
+     * fastest allowed mode: Android's own sheets, dialogs and animations then run at the
+     * phone's real rate even when the guest is CPU-rendered at 60. Saver and heat cap both.
+     */
     private void applyRate(int hz) {
         if (hz <= 0) return;
         DisplayLink.frameRate(this, hz);
+        boolean saver = saverOnNow();
+        int windowHz = Math.round(Gpu.allowedRate(getContext(), saver));
+        if (windowHz < 10) windowHz = hz;
+        windowHz = FrameRatePolicy.cap(windowHz, 0, FrameRatePolicy.thermalCap(getContext()), 0);
+        int wanted = windowHz;
         post(() -> {
             Display display = getDisplay();
             if (display == null || !(getContext() instanceof Activity)) return;
@@ -1595,7 +1667,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
             for (Display.Mode m : display.getSupportedModes()) {
                 if (m.getPhysicalWidth() != now.getPhysicalWidth() || m.getPhysicalHeight() != now.getPhysicalHeight())
                     continue;
-                boolean enough = m.getRefreshRate() > hz - 1, bestEnough = best != null && best.getRefreshRate() > hz - 1;
+                boolean enough = m.getRefreshRate() > wanted - 1, bestEnough = best != null && best.getRefreshRate() > wanted - 1;
                 if (best == null || (enough && !bestEnough)
                         || (enough == bestEnough && (enough ? m.getRefreshRate() < best.getRefreshRate()
                                                             : m.getRefreshRate() > best.getRefreshRate())))

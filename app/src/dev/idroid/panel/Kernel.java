@@ -236,6 +236,7 @@ final class Kernel {
             cmd.add("0");
         }
         boolean cpuDisplay = gpu.isEmpty() || gpu.contains("--gpu-only");
+        if (!cpuDisplay) FrameRatePolicy.clear(c);  // a GPU boot has no CPU-measured ceiling
         if (cpuDisplay && !safe && program.isEmpty() && !Gpu.cpuAllowed(c, home)
                 && !BootStats.requestsGpu(withProgram(extra))) {
             // No boot drawn on the CPU that was not chosen (Gpu.cpuAllowed): the app says why
@@ -271,12 +272,13 @@ final class Kernel {
             }
         }
         if (cpuDisplay) {
-            // Drawn on the CPU there are no GPU options, --refresh included: at most ikernel's
-            // default 60, whatever the screen allows, or Settings' refresh rate where lower.
-            int limited = Gpu.limitedRate(c);
-            if (limited > 0) {
+            // The GPU's options (--refresh included) are not used on the CPU path. Ask the
+            // guest to beat at the screen's own rate anyway, up to what the device can do now;
+            // otherwise ikernel's 60 Hz default would hold a 120 Hz phone back.
+            int rate = Gpu.cpuBootRate(c);
+            if (rate > 0) {
                 cmd.add("--refresh");
-                cmd.add(String.valueOf(limited));
+                cmd.add(String.valueOf(rate));
             }
         }
         if (device.ios() && (cpuDisplay || gpu.contains("backboardd"))) {

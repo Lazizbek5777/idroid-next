@@ -905,14 +905,22 @@ final class Gpu {
     }
 
     /**
-     * ikernel's --refresh for a boot that draws on the CPU, where options() is not used: the
-     * selected ceiling bounded by the screen, including equality; Auto remains 0.
+     * ikernel's --refresh for a boot that draws on the CPU, where options() is not used.
+     * Auto follows the screen's own fastest allowed mode (120 Hz on a 120 Hz phone) instead
+     * of ikernel's 60 Hz default; a user limit, heat, saver and the last measured sustainable
+     * rate each cap it. The guest's beat is fixed at boot, so the measured rate takes effect
+     * on the next boot.
      */
-    static int limitedRate(Context c) {
+    static int cpuBootRate(Context c) {
+        float allowed = allowedRate(c, false);
+        int hz = allowed >= 10 ? Math.round(allowed) : 0;
         int limit = RefreshMode.current(c).hz;
-        if (limit <= 0) return 0;
-        float rate = Math.min(limit, allowedRate(c, false));
-        return rate >= 10 ? Math.round(rate) : 0;
+        int measured = FrameRatePolicy.sustained(c);
+        // Auto starts at the CPU's safe beat. A previous session can only raise it after the
+        // governor has actually seen that rate hold; heat and saver can still cap it.
+        if (hz > 0 && limit <= 0)
+            hz = Math.min(hz, measured >= 10 ? measured : FrameRatePolicy.CPU_BASELINE_HZ);
+        return FrameRatePolicy.cap(hz, limit, FrameRatePolicy.thermalCap(c), 0);
     }
 
     /**

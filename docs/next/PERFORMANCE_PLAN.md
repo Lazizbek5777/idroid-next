@@ -77,3 +77,42 @@ whether the run was on battery or charging.
   recorded.
 - Windows `subprocess` cannot execute the shell stubs `test_bench_compare.py` uses; the
   gate test needs Linux/macOS CI or a device.
+
+## Frame rate: 120 Hz device, slow guest animation (AppDroid, 2026-12-21)
+
+Measured on Xiaomi 13 Lite (1080x2400, modes 60/90/120 Hz, `peak_refresh_rate=120`). The
+performance overlay (`Settings > Performance`, file `files/perf-overlay`) showed
+`Mode 60 Hz | Req 60 Hz` while the phone itself ran at 120 Hz. Causes, in order:
+
+1. **Artificial 60 Hz beat.** On the CPU path `Kernel.boot` passed `--refresh` only when the
+   user chose 60/30 Hz; with Auto it left ikernel's 60 Hz default. `PanelView.applyRate`
+   then asked the window for a 60 Hz mode from that reported beat. The GPU path already used
+   the screen's rate.
+2. **CPU-rendered guest at 2x.** The Windows APK has no `gpu-host`, so iOS draws 780x1732
+   pixels on the CPU and sends each frame through the panel link. Guest frames during the
+   same swipe sequence: 8 (60 Hz beat), 13 (120 Hz beat), 10 (`--no-frame-pace`); a 320 pt
+   framebuffer gave 35 but lost app icons. Full 120 Hz is not reachable on this CPU path.
+3. **No automatic performance feedback.** Battery saver was capped, but heat and the rate
+   actually delivered were not consulted; the app kept requesting an unsustainable rate.
+
+Fix: `FrameRatePolicy` combines the screen's fastest allowed mode, the user's choice,
+battery saver, `PowerManager` thermal status and the rate the guest has actually sustained.
+`PanelView.applyRate` now asks the **window** for the screen's own fastest mode regardless of
+the guest's beat, so Android's sheets, dialogs and animations run at 120 Hz on this phone;
+only the GPU layer follows the guest's beat. `PanelView` samples delivered frames every 2 s,
+steps 120 -> 90 -> 60 when three samples are below 65 % of the target and back up after 20 s
+of good samples (60 s cooldown).
+
+On the CPU path an unconditional 120 Hz beat was tried and rejected: boot took over two
+minutes instead of ~40 s, and delivered frames only rose from 8 to 13 per swipe sequence.
+`Gpu.cpuBootRate` therefore starts at ikernel's safe 60 Hz and raises the beat only after a
+previous session has actually sustained the higher rate (stored in `sustained_hz`); a GPU
+boot ignores and clears that CPU-only ceiling. Setting a manual rate clears it too. The
+guest's beat is fixed at boot, so a raised rate needs a new boot to reach `--refresh`.
+No main-thread render work was added: the link thread still copies and draws frames; the
+sampler only reads counters.
+
+After the fix the overlay reads `Mode 120 Hz | Req 60 Hz` on the CPU build: the app's own UI
+is paced by the 120 Hz screen, while the guest keeps a beat it can actually hold. Full
+120 Hz guest animation needs the GPU host built in macOS/Linux CI (Phase 2 of
+`IOS_EXPERIENCE_PLAN.md`); on CPU rendering the guest remains CPU-bound.
