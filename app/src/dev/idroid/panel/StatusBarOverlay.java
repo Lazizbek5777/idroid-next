@@ -3,6 +3,7 @@
 package dev.idroid.panel;
 
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
@@ -18,6 +19,10 @@ import java.util.Date;
  * the panel's own canvas (PanelView.Painter) because the GPU layer covers Java views. The guest
  * frame is 780 px wide; its battery and left-hand Wi-Fi are overwritten so the bar has one
  * Wi-Fi icon on the right and a readable percentage, as on an iPhone.
+ *
+ * iOS keeps the same glyphs on every screen: black on a light app, white on a dark wallpaper.
+ * The guest's status bar area is sampled so the cover rectangles disappear into whichever
+ * screen is underneath instead of leaving black boxes on the light Phone dialer.
  */
 final class StatusBarOverlay {
     private static final float FRAME_WIDTH = 780f;
@@ -35,6 +40,8 @@ final class StatusBarOverlay {
     private static final float BATTERY_RIGHT = 704f;
     private static final float BATTERY_TOP = 30f;
     private static final float BATTERY_BOTTOM = 54f;
+    private static final int INK_DARK = 0xFF1C1C1E;
+    private static final int INK_LIGHT = 0xFFFFFFFF;
 
     private final Context context;
     private final TelephonyStatus status;
@@ -48,23 +55,26 @@ final class StatusBarOverlay {
     }
 
     /** Paints the indicators into the frame's pixel space (0..frameW, 0..frameH). */
-    void paint(Canvas c, int frameW, int frameH, float shown) {
+    void paint(Canvas c, Bitmap frame, int frameW, int frameH, float shown) {
         if (frameW <= 0 || frameH <= 0 || shown <= 0f) return;
         float s = frameW / FRAME_WIDTH;
         float cy = CENTER_Y * s;
         float bottom = cy + ICON_HEIGHT * s / 2f;
         int base = paint.getAlpha();
         int alpha = Math.round(255 * shown);
+
+        int leftBg = background(frame, 85f * s, 12f * s, frameW, frameH);
+        int rightBg = background(frame, 690f * s, 12f * s, frameW, frameH);
+        int ink = light(leftBg) ? INK_DARK : INK_LIGHT;
+        int rightInk = light(rightBg) ? INK_DARK : INK_LIGHT;
+
         paint.setStyle(Paint.Style.FILL);
         paint.setStrokeCap(Paint.Cap.BUTT);
         now.setTime(System.currentTimeMillis());
 
         // The guest's own left-hand Wi-Fi would be a second one; replace it with the time.
-        paint.setColor(Color.BLACK);
-        paint.setAlpha(alpha);
-        rect.set(58f * s, 24f * s, 112f * s, 58f * s);
-        c.drawRect(rect, paint);
-        paint.setColor(Color.WHITE);
+        cover(c, leftBg, 58f * s, 24f * s, 112f * s, 58f * s, alpha);
+        paint.setColor(ink);
         paint.setAlpha(alpha);
         paint.setTextSize(25f * s);
         paint.setTextAlign(Paint.Align.LEFT);
@@ -74,6 +84,7 @@ final class StatusBarOverlay {
         // The network type is what the SIM in service actually registered on.
         String network = status.network(0);
         if (network != null && !network.isEmpty()) {
+            paint.setColor(ink);
             paint.setTextSize(12f * s);
             paint.setTextAlign(Paint.Align.RIGHT);
             paint.setAlpha(Math.round(205 * shown));
@@ -89,7 +100,7 @@ final class StatusBarOverlay {
                 float left = right - (4 - i) * barW - (3 - i) * gap;
                 float top = bottom - BAR_HEIGHTS[i] * s;
                 rect.set(left, top, left + barW, bottom);
-                paint.setColor(Color.WHITE);
+                paint.setColor(ink);
                 paint.setAlpha(Math.round((i < level ? 255 : 90) * shown));
                 c.drawRoundRect(rect, radius, radius, paint);
             }
@@ -102,7 +113,7 @@ final class StatusBarOverlay {
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeCap(Paint.Cap.ROUND);
             paint.setStrokeWidth(3.2f * s);
-            paint.setColor(Color.WHITE);
+            paint.setColor(ink);
             for (int i = 0; i < WIFI_RADII.length; i++) {
                 float rr = WIFI_RADII[i] * s;
                 paint.setAlpha(Math.round((i < level ? 255 : 95) * shown));
@@ -111,6 +122,7 @@ final class StatusBarOverlay {
             }
             paint.setStyle(Paint.Style.FILL);
             paint.setStrokeCap(Paint.Cap.BUTT);
+            paint.setColor(ink);
             paint.setAlpha(alpha);
             c.drawCircle(cx, wy - 1.2f * s, 2.2f * s, paint);
         }
@@ -119,19 +131,18 @@ final class StatusBarOverlay {
         int percent = BatteryLink.percent();
         if (percent >= 0) {
             int p = Math.max(0, Math.min(100, percent));
-            paint.setColor(Color.BLACK);
-            paint.setAlpha(alpha);
-            rect.set(666f * s, 24f * s, 714f * s, 58f * s);
-            c.drawRect(rect, paint);
+            cover(c, rightBg, 666f * s, 24f * s, 714f * s, 58f * s, alpha);
 
+            paint.setColor(rightInk);
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(2f * s);
-            paint.setColor(Color.WHITE);
             paint.setAlpha(Math.round(230 * shown));
             rect.set(BATTERY_LEFT * s, BATTERY_TOP * s, BATTERY_RIGHT * s, BATTERY_BOTTOM * s);
             c.drawRoundRect(rect, 5f * s, 5f * s, paint);
 
             paint.setStyle(Paint.Style.FILL);
+            paint.setColor(rightInk);
+            paint.setAlpha(alpha);
             rect.set((BATTERY_RIGHT + 2f) * s, 37f * s, (BATTERY_RIGHT + 6f) * s, 47f * s);
             c.drawRoundRect(rect, 2f * s, 2f * s, paint);
 
@@ -140,12 +151,13 @@ final class StatusBarOverlay {
             float fillRight = innerL + (innerR - innerL) * p / 100f;
             if (fillRight > innerL) {
                 rect.set(innerL, (BATTERY_TOP + 3f) * s, fillRight, (BATTERY_BOTTOM - 3f) * s);
-                paint.setColor(BatteryLink.charging() ? 0xFF34C759 : Color.WHITE);
+                paint.setColor(BatteryLink.charging() ? 0xFF34C759 : rightInk);
                 paint.setAlpha(alpha);
                 c.drawRoundRect(rect, 3f * s, 3f * s, paint);
             }
 
-            paint.setColor(p < 30 ? Color.WHITE : Color.BLACK);
+            // Knock the digits out of the fill, as iOS does, so they read on either wallpaper.
+            paint.setColor(rightBg);
             paint.setAlpha(alpha);
             paint.setTextAlign(Paint.Align.CENTER);
             paint.setTextSize(12.5f * s);
@@ -153,5 +165,26 @@ final class StatusBarOverlay {
             c.drawText(p + "%", (BATTERY_LEFT + BATTERY_RIGHT) * 0.5f * s, 48f * s, paint);
         }
         paint.setAlpha(base);
+    }
+
+    private void cover(Canvas c, int color, float l, float t, float r, float b, int alpha) {
+        paint.setColor(color);
+        paint.setAlpha(alpha);
+        rect.set(l, t, r, b);
+        c.drawRect(rect, paint);
+    }
+
+    /** The guest frame's own colour behind an icon, sampled above the glyphs. */
+    private static int background(Bitmap frame, float x, float y, int w, int h) {
+        if (frame == null || w <= 0 || h <= 0) return Color.BLACK;
+        int px = Math.max(0, Math.min(w - 1, Math.round(x)));
+        int py = Math.max(0, Math.min(h - 1, Math.round(y)));
+        if (px >= frame.getWidth() || py >= frame.getHeight()) return Color.BLACK;
+        return frame.getPixel(px, py);
+    }
+
+    private static boolean light(int color) {
+        int r = (color >> 16) & 255, g = (color >> 8) & 255, b = color & 255;
+        return (r * 299 + g * 587 + b * 114) / 1000 > 140;
     }
 }

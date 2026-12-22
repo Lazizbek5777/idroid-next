@@ -15,11 +15,13 @@ instead of sitting on a splash. Every phase is measured with the tools of
 | Performance | CPU render scale / frame pacing knob for slow devices | Phase 2 |
 | Status bar | One antenna group per active SIM (up to 2), each with 0-4 bars and service state | Phase 1 |
 | Status bar | Real time, network type (LTE/5G/3G) and battery percentage; one Wi-Fi icon from Android connectivity | Phase 1 |
+| Status bar | Ink and cover colours sampled from the guest frame: black on light apps, white on dark wallpaper, no black boxes | Phase 1 |
 | Status bar | Carrier name in Control Center / lock screen | Phase 2 |
 | Calls | Outgoing call from an in-app iOS-style dialer, account-aware `TelecomManager.placeCall` with `ACTION_CALL` fallback | Phase 1 |
 | Calls | Incoming call card with Answer / Decline (`TelecomManager`) | Phase 1 |
 | Calls | In-call pill with timer and End call | Phase 1 |
 | Calls | Opaque, correctly placed non-focusable call cards; launcher shortcut / `OPEN_DIALER` / `PLACE_CALL` intents | Phase 1 |
+| Calls | Guest Phone.app dialer: working green call key drawn over the broken guest glyph, digits tracked from the guest keypad and placed through `CallBridge` | Phase 1 |
 | Calls | Default-dialer `InCallService` (replaces Android's in-call UI during a call) | Phase 2 |
 | Calls | Caller ID, call log, favorites | Phase 2 |
 | Calls | iOS Phone.app / CommCenter integration (guest daemon, macOS toolchain) | Phase 3 |
@@ -37,9 +39,15 @@ instead of sitting on a splash. Every phase is measured with the tools of
    `READ_PHONE_STATE` requested at start.
 4. `StatusBarOverlay`: real time, one antenna group per SIM, one Wi-Fi icon and an iOS
    battery with the real percentage, painted into the panel canvas (the GPU layer covers
-   Java views). The guest's left Wi-Fi and green battery are overwritten; frame is 780 px
+   Java views). The guest's left Wi-Fi and green battery are overwritten with the frame's
+   own background colour, and the ink flips black/white with the sampled luminance, so the
+   bar looks the same on the dark Home Screen and the light Phone dialer. Frame is 780 px
    wide, icons centre at y=40.
-5. `CallBridge` + `CallOverlay`: opaque dialer sheet (keys, number, call), incoming card
+5. `GuestDialBridge`: recognises the guest Phone.app dialer from the keypad glyphs in its
+   frame, keeps the digits the user taps on the guest keypad, covers the half-drawn guest
+   call key with a real green iOS key and routes that tap through `CallBridge`. Keypad and
+   backspace still go to the guest so its own display follows.
+6. `CallBridge` + `CallOverlay`: opaque dialer sheet (keys, number, call), incoming card
    (answer / decline), in-call pill (timer, end). `CallBridge` selects the default voice
    SIM's `PhoneAccountHandle` and calls the account-aware `TelecomManager.placeCall`, with
    `ACTION_CALL` as fallback; permissions are `CALL_PHONE`, `ANSWER_PHONE_CALLS`,
@@ -72,7 +80,9 @@ Done and checked on the device:
 - Status bar: `status-fixed-crop.png` shows real time (`00:41`), `LTE`, two antenna groups
   for the two active subscriptions, one Wi-Fi icon, and `100%` inside a self-drawn iOS
   battery. The guest's left Wi-Fi and green battery are covered; the percentage no longer
-  overlaps the glyph.
+  overlaps the glyph. On the light Phone dialer, `dialer-bridge.png` shows the same bar in
+  black ink with no black rectangles behind the digits; `after-fix-screen-dialer.png` is
+  the earlier state with the ink bug, kept for comparison.
 - Quick actions: `am start -a <app>.GUEST_QUICK_ACTIONS` shows the sheet; its Phone tile
   opens the dialer.
 - Dialer: launcher shortcut `phone` (`am start -a <app>.OPEN_DIALER --es number 998...`)
@@ -100,8 +110,15 @@ Not verifiable by ADB on this ROM (MIUI blocks `input tap` without "USB debuggin
 and the in-call pill. The button's `OnClickListener` calls the same `placeCall()` path
 that was verified through `PLACE_CALL`, and Telecom records confirm a real outgoing call.
 Android's own in-call UI takes over for outgoing calls until the app becomes the default
-dialer (`InCallService`, Phase 2). The guest's own Phone.app is still a sandbox UI; guest
-dial -> Android call needs the Phase 3 telephony bridge.
+dialer (`InCallService`, Phase 2).
+
+Guest Phone.app: `dialer-bridge.png` (Xiaomi 13 Lite) shows the green call key drawn over the
+broken half-rendered guest glyph, with the two dark slivers either side covered. The key's
+`onDown` path calls `bridge.dial(typed)` with the digits tracked from the guest keypad. The
+final end-to-end tap on this key could not be captured: the device dropped off ADB during
+that test, so the call itself still needs a re-run once the cable is back. The number the
+guest displays is still its own sandbox state; the bridge keeps its own copy from the
+keypad taps.
 
 ## Verification
 

@@ -331,6 +331,12 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
     private volatile ShownListener shownListener;
     private float lastShownAlpha = -1f;  // drawLock held
     private volatile Painter painter;
+    private volatile GuestDialBridge dialBridge;
+    private boolean guestCallTap;  // the finger that pressed our drawn call key
+
+    void setDialBridge(GuestDialBridge b) {
+        dialBridge = b;
+    }
 
     void setShownListener(ShownListener l) {
         shownListener = l;
@@ -338,7 +344,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
 
     /** Draws over the panel's picture in the frame's own pixels (the phone's status indicators). */
     interface Painter {
-        void paint(Canvas c, int frameWidth, int frameHeight, float shown);
+        void paint(Canvas c, Bitmap frame, int frameWidth, int frameHeight, float shown);
     }
 
     void setPainter(Painter p) {
@@ -1074,7 +1080,14 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
                                             c.scale(screen.width() / rw, screen.height() / rh);
                                             c.translate(-frame.getWidth() / 2f, -frame.getHeight() / 2f);
                                         }
-                                        over.paint(c, frame.getWidth(), frame.getHeight(), shown);
+                                        over.paint(c, frame, frame.getWidth(), frame.getHeight(), shown);
+                                        GuestDialBridge dials = dialBridge;
+                                        if (dials != null) {
+                                            int fw = frame.getWidth(), fh = frame.getHeight();
+                                            int bg = frame.getPixel(Math.min(fw - 1, fw / 2),
+                                                    Math.min(fh - 1, Math.max(0, (int) (fh * 0.88f))));
+                                            dials.paint(c, fw, fh, bg, shown);
+                                        }
                                         c.restoreToCount(layer);
                                     }
                                 }
@@ -1477,6 +1490,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
         // Keep a bitmap immutable until the canvas that references it is posted.
         synchronized (drawLock) {
             if (skipLinkFrame()) return false; // GPU may have taken over while waiting
+            Bitmap seen;
             synchronized (lock) {
                 if (frame == null || frame.getWidth() != width || frame.getHeight() != height) {
                     frame = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
@@ -1484,7 +1498,10 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
                 }
                 frame.copyPixelsFromBuffer(pixels);
                 ++linkFrames;
+                seen = frame;
             }
+            GuestDialBridge dials = dialBridge;
+            if (dials != null) dials.onFrame(seen);
         }
         if (resized) {
             int lw, lh;
@@ -1920,6 +1937,16 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
                 u = sw > 0f ? clamp01((px - screen.left) / sw) : 0.5f;
                 v = sh > 0f ? clamp01((py - screen.top) / sh) : 0.5f;
                 q = quarterTurns;
+            }
+        }
+        GuestDialBridge dials = dialBridge;
+        if (dials != null && finger == 0) {
+            if (phase == PanelLink.DOWN) {
+                guestCallTap = dials.onDown(u, v);
+                if (guestCallTap) return;
+            } else if (guestCallTap) {
+                if (phase == PanelLink.UP || phase == PanelLink.CANCEL) guestCallTap = false;
+                return;
             }
         }
         switch (q & 3) {

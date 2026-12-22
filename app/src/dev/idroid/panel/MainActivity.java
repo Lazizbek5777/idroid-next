@@ -403,6 +403,8 @@ public final class MainActivity extends Activity {
             callBridge = new CallBridge(this);
             callOverlay = new CallOverlay(this, callBridge);
             callBridge.setListener(callOverlay::onCallState);
+            // The guest Phone.app's own call key is inert: cover it with a working one.
+            panel.setDialBridge(new GuestDialBridge(this, callBridge));
         }
         performance = new PerformanceOverlay(this, panel);
         android.widget.FrameLayout.LayoutParams overlayParams = new android.widget.FrameLayout.LayoutParams(
