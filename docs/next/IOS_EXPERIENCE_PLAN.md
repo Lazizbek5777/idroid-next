@@ -49,9 +49,10 @@ instead of sitting on a splash. Every phase is measured with the tools of
    backspace still go to the guest so its own display follows.
 6. `CallBridge` + `CallOverlay`: opaque dialer sheet (keys, number, call), incoming card
    (answer / decline), in-call pill (timer, end). `CallBridge` selects the default voice
-   SIM's `PhoneAccountHandle` and calls the account-aware `TelecomManager.placeCall`, with
-   `ACTION_CALL` as fallback; permissions are `CALL_PHONE`, `ANSWER_PHONE_CALLS`,
-   `READ_PHONE_STATE`.
+   SIM's `PhoneAccountHandle` and passes it as `TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE`
+   to the public `placeCall(Uri, Bundle)`, which avoids both the hidden 3-arg overload
+   (blocked on Android 15) and the dual-SIM account picker; `ACTION_CALL` is the fallback.
+   Permissions are `CALL_PHONE`, `ANSWER_PHONE_CALLS`, `READ_PHONE_STATE`.
 
 ## Phase 2 — build pipeline and device tuning
 
@@ -89,12 +90,17 @@ Done and checked on the device:
   and `dialer-fixed.png` show an opaque dark keypad sheet at the bottom of the panel with
   the green call button visible; no background icons bleed through and the card is not
   clipped.
-- Calls: `am start -a <app>.PLACE_CALL --es number 12345` reaches `CallBridge.dial()` with
-  the app's granted `CALL_PHONE` permission. `dumpsys telecom` records outgoing calls
-  `TC@27` (00:24:48) and `TC@28` (00:33:37) with `defaultVoiceSubId: -1`, proving the
-  account-aware placement path works on this dual-SIM ROM; both calls ended locally, so
-  `mCallState` returned to 0. `CALL_PHONE`, `ANSWER_PHONE_CALLS` and `READ_PHONE_STATE`
-  are all granted.
+- Calls: `am start -a <app>.PLACE_CALL --es number 0611` reaches `CallBridge.dial()` with
+  the app's granted `CALL_PHONE` permission. `dumpsys telecom` records outgoing `TC@34`
+  (08:17:53) with `requestedAcct: ...TelephonyConnectionService, 1 (Uztelecom)`,
+  `SET_CONNECTING`, `SET_DIALING`, `START_CONNECTION (tel:**** via:com.android.phone)`,
+  `callTechnologies: [GSM]`, and `mCallState=2` (OFFHOOK) while up; it ended locally after
+  ~11 s with `DisconnectCause LOCAL`, so `mCallState` returned to 0. The earlier attempts
+  (`TC@32`, `TC@33`) stopped at `SET_SELECT_PHONE_ACCOUNT (needs account selection)` —
+  the hidden `placeCall(PhoneAccountHandle, Uri, Bundle)` overload was blocked by Android 15
+  and the `ACTION_CALL` fallback opened the dual-SIM picker. Passing the handle in
+  `EXTRA_PHONE_ACCOUNT_HANDLE` to the public `placeCall(Uri, Bundle)` fixed it. `CALL_PHONE`,
+  `ANSWER_PHONE_CALLS` and `READ_PHONE_STATE` are all granted.
 - Frame pacing: `dumpsys display` reports mode 2 at 120 Hz; the app window follows that
   mode while the CPU guest keeps its sustainable 60 Hz beat (`Mode 120 Hz | Req 60 Hz`).
   Guest animation remains CPU-bound; full 120 Hz guest rendering needs the GPU host from
@@ -114,11 +120,13 @@ dialer (`InCallService`, Phase 2).
 
 Guest Phone.app: `dialer-bridge.png` (Xiaomi 13 Lite) shows the green call key drawn over the
 broken half-rendered guest glyph, with the two dark slivers either side covered. The key's
-`onDown` path calls `bridge.dial(typed)` with the digits tracked from the guest keypad. The
-final end-to-end tap on this key could not be captured: the device dropped off ADB during
-that test, so the call itself still needs a re-run once the cable is back. The number the
-guest displays is still its own sandbox state; the bridge keeps its own copy from the
-keypad taps.
+`onDown` path calls `bridge.dial(typed)` with the digits tracked from the guest keypad.
+`panel.py tap` injects TOUCH packets straight into the guest link, bypassing the Java
+`PanelView.send()` hook where `GuestDialBridge.onDown` runs, so automated guest taps cannot
+trigger the bridge; a real finger on the Android screen goes through `send()` and does.
+The call that `onDown` invokes was verified separately through `PLACE_CALL` (`TC@34`). The
+number the guest displays is still its own sandbox state; the bridge keeps its own copy from
+the keypad taps.
 
 ## Verification
 

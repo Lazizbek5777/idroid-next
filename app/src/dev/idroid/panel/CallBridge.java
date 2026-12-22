@@ -161,15 +161,15 @@ final class CallBridge {
         }
         Uri uri = Uri.fromParts("tel", n, null);
         PhoneAccountHandle handle = account();
-        if (handle != null) {
+        if (handle != null && telecom != null) {
+            // Public API: the account goes in EXTRA_PHONE_ACCOUNT_HANDLE, so the dual-SIM
+            // picker never appears. The hidden 3-arg placeCall overload is blocked on Android 15.
             try {
-                // The SDK stub here exposes only placeCall(Uri, Bundle); devices have the
-                // account-aware overload, which avoids a dual-SIM account picker.
-                java.lang.reflect.Method place = TelecomManager.class.getMethod(
-                        "placeCall", PhoneAccountHandle.class, Uri.class, android.os.Bundle.class);
-                place.invoke(telecom, handle, uri, null);
+                android.os.Bundle extras = new android.os.Bundle();
+                extras.putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, handle);
+                telecom.placeCall(uri, extras);
                 return true;
-            } catch (Exception ignored) {
+            } catch (RuntimeException ignored) {
                 // fall through to the intent; some ROMs refuse explicit accounts
             }
         }
